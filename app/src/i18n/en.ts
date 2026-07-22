@@ -93,6 +93,7 @@ export const en = {
   'wl.copiesNeeded': 'needed',
   'wl.toComplete': '≈ {price} to complete',
   'wl.owned': 'owned',
+  'wl.gotIt': 'Got it',
   'wl.addCards': 'Add Cards',
   'wl.rename': 'Rename Wishlist',
   'wl.renameAction': 'Rename',

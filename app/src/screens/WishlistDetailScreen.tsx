@@ -29,6 +29,7 @@ import { CARDS, CARD_LIST } from '../data/loadIndex';
 import { fuzzyFilter } from '../lib/filters';
 import { resolveImageUris } from '../lib/images';
 import { getOwnedFor, subscribe as subOwned } from '../lib/ownedAggregate';
+import { adjust } from '../lib/collection';
 import { getPrice } from '../lib/prices';
 import { getDefaultWishlistSuffix } from '../lib/settings';
 import {
@@ -95,6 +96,13 @@ export function WishlistDetailScreen({ route, navigation }: WishlistDetailScreen
 
   const handleNeededChange = useCallback((wc: WishlistCard, delta: number) => {
     adjustNeeded(wishlistId, wc.code, wc.suffix, delta);
+  }, [wishlistId]);
+
+  // "Got it": acquiring a wanted card adds THAT variant to the collection (+1)
+  // and drops the still-needed count by one. Reaching 0 removes the entry.
+  const handleAcquire = useCallback((wc: WishlistCard) => {
+    void adjust(wc.code, wc.suffix, +1);
+    adjustNeeded(wishlistId, wc.code, wc.suffix, -1);
   }, [wishlistId]);
 
   const handleAddCard = useCallback((code: string) => {
@@ -215,6 +223,17 @@ export function WishlistDetailScreen({ route, navigation }: WishlistDetailScreen
                     label={card.code}
                   />
                 </View>
+
+                {/* "Got it" — move one copy from wishlist to collection */}
+                <Pressable
+                  onPress={() => handleAcquire(wc)}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('wl.gotIt')}
+                  style={({ pressed }) => [s.gotItBtn, pressed && pressedStyle]}
+                >
+                  <Icon name="check" size={13} color={colors.onAccent} />
+                  <Text style={s.gotItText}>{t('wl.gotIt')}</Text>
+                </Pressable>
 
                 {/* variant label + card code */}
                 <Text style={s.variantLabel} numberOfLines={1}>
@@ -368,6 +387,17 @@ const s = StyleSheet.create({
   fraction: { fontSize: 11, fontFamily: fonts.uiSemi, color: colors.textMut },
   fractionDone: { color: colors.up },
   pileControls: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2 },
+  gotItBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: colors.accent,
+    borderRadius: radii.md,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    marginTop: 6,
+  },
+  gotItText: { fontSize: 11, fontFamily: fonts.uiBold, color: colors.onAccent },
   qtyBtn: {
     width: 28, height: 28, borderRadius: 14,
     backgroundColor: colors.surface2,

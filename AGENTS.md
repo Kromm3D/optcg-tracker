@@ -2465,6 +2465,15 @@ OP01-001 → "TRAITS: Supernovas · Straw Hat Crew" chips → tapped "Straw Hat 
 (411 is high because the search haystack also matches effect text — acceptable
 fuzzy behaviour; the user sees the term and can refine.)
 
+### Wishlist "Got it" → move to collection — done (2026-07-20, web-verified)
+`WishlistDetailScreen` each card now has a "Got it" button (accent, `check` icon)
+that acquires one copy: `adjust(code, suffix, +1)` on the collection AND
+`adjustNeeded(-1)` on the wishlist, using the entry's SPECIFIC variant. When
+needed hits 0 the entry is removed (existing adjustNeeded behaviour). Closes the
+workflow gap between wanting and owning a card. i18n `wl.gotIt` (en+es).
+**Web-verified**: OP01-070 needed 2 / owned 0 → tap → collection 1, needed 1;
+tap again → collection 2, wishlist entry removed, "Empty wishlist" shown.
+
 ### Card detail "In your decks" — done (2026-07-20, web-verified)
 `DetailScreen` now shows which of the user's decks include the card being viewed,
 as a tappable list (deck name + required qty + chevron) above the Variants

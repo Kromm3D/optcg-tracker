@@ -94,6 +94,7 @@ export const es: Record<TKey, string> = {
   'wl.copiesNeeded': 'necesitadas',
   'wl.toComplete': '≈ {price} para completar',
   'wl.owned': 'poseídas',
+  'wl.gotIt': 'La tengo',
   'wl.addCards': 'Añadir Cartas',
   'wl.rename': 'Renombrar Wishlist',
   'wl.renameAction': 'Renombrar',
