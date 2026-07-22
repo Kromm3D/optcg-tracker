@@ -2374,14 +2374,19 @@ plan). Static data (card index, prices, images) is never sent to Supabase.
   ideal conditions. If matches are still missed in poor lighting/glare, bump it towards 100-120.
   Empirical calibration needs device testing.
 
-### B-06 — Deprecated `WishlistItem` has no migration path
-- **File:** `types.ts`, `lib/wishlists.ts`
-- **Symptom:** If a device previously had data under the old single-wishlist format (`WishlistItem`
-  keyed by code), the new `wishlists.ts` reads a different AsyncStorage key and silently starts
-  fresh. Old data is orphaned.
-- **Severity:** Low — app is pre-release so no real user data exists yet.
-- **Fix:** Before public release, add a one-time migration in `wishlists.ts` that reads the old
-  key and converts it to a default wishlist if present.
+### ~~B-06 — Deprecated `WishlistItem` has no migration path~~ — RESOLVED (2026-07-20, web-verified)
+- **File:** `lib/wishlists.ts`
+- **Was:** The ancient single-wishlist format (`Record<code, {code, addedAt}>` under
+  `optcg.wishlist.v1`, singular) was orphaned by the multi-wishlist rewrite — the new
+  `wishlists.ts` reads `optcg.wishlists.v3`/`.v2` (plural) and silently started fresh.
+- **Fix:** `loadRaw`'s migration chain gained a third step (`migrateAncientSingle`):
+  after v3 and v2 both miss, it reads `optcg.wishlist.v1` and converts each old item
+  into a `WishlistCard` (base variant `''`, `needed: 1`, original `addedAt` preserved)
+  inside one default wishlist named "Wishlist" (`updatedAt: 0` legacy marker). The
+  ancient key is left intact (non-destructive). **Web-verified**: seeded 3 cards under
+  `optcg.wishlist.v1` with the new keys cleared → after load, `v3` held one "Wishlist"
+  with 3 correctly-shaped cards (addedAt preserved), and the Binder showed
+  "3 entries · 0/3 needed".
 
 ---
 

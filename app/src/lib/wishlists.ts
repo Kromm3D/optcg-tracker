@@ -9,13 +9,49 @@ import { notifyLocalChange } from './syncBus';
 
 const STORAGE_KEY = 'optcg.wishlists.v3';
 const LEGACY_KEY = 'optcg.wishlists.v2';
+// Ancient PRE-multi-wishlist format (see B-06): a single wishlist stored as
+// `Record<code, { code, addedAt }>` under this singular key. Orphaned since the
+// multi-wishlist rewrite. Migrated once into a default wishlist below.
+const ANCIENT_SINGLE_KEY = 'optcg.wishlist.v1';
 
 type WishlistMap = Record<string, Wishlist>;
+
+/** Shape of the ancient single-wishlist entries (B-06). */
+type AncientItem = { code: string; addedAt?: number };
 
 let cache: WishlistMap | null = null;
 const listeners = new Set<() => void>();
 
-// Migración v2 → v3: añade `updatedAt` (sellado a 0 = legacy) para la sync.
+/**
+ * Convert the ancient `optcg.wishlist.v1` single-wishlist blob into one default
+ * multi-wishlist. Each old item (1 copy, base variant) becomes a WishlistCard.
+ * Returns null if there's nothing to migrate.
+ */
+function migrateAncientSingle(raw: string): WishlistMap | null {
+  let old: Record<string, AncientItem>;
+  try {
+    old = JSON.parse(raw) as Record<string, AncientItem>;
+  } catch {
+    return null;
+  }
+  const entries = Object.values(old).filter((it) => it && it.code);
+  if (entries.length === 0) return null;
+  const cards: Wishlist['cards'] = {};
+  for (const it of entries) {
+    // Old format had no variant → base ('') and a single needed copy.
+    cards[`${it.code}`] = { code: it.code, suffix: '', needed: 1, addedAt: it.addedAt ?? 0 };
+  }
+  const wl: Wishlist = {
+    id: `wl_${Date.now()}`,
+    name: 'Wishlist',
+    cards,
+    createdAt: Date.now(),
+    updatedAt: 0, // legacy marker for last-write-wins sync
+  };
+  return { [wl.id]: wl };
+}
+
+// Migration chain: v3 (current) → v2 (multi, +updatedAt) → v1 (ancient single).
 async function loadRaw(): Promise<WishlistMap> {
   const raw = await AsyncStorage.getItem(STORAGE_KEY);
   if (raw) return JSON.parse(raw) as WishlistMap;
@@ -25,6 +61,15 @@ async function loadRaw(): Promise<WishlistMap> {
     for (const k of Object.keys(map)) if (map[k].updatedAt == null) map[k].updatedAt = 0;
     await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(map));
     return map;
+  }
+  // B-06: rescue an even older single-wishlist blob if present.
+  const ancient = await AsyncStorage.getItem(ANCIENT_SINGLE_KEY);
+  if (ancient) {
+    const migrated = migrateAncientSingle(ancient);
+    if (migrated) {
+      await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
+      return migrated;
+    }
   }
   return {};
 }
