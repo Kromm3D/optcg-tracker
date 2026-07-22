@@ -138,6 +138,8 @@ export function ScanScreen({ navigation }: ScanScreenProps) {
   const pausedRef = useRef(false);
   const lastScan = useRef(0);
   const busyRef = useRef(false);
+  // AUTO-mode confirmation streak: ver handleAutoScanResults más abajo.
+  const pendingConfirmRef = useRef<{ key: string; code: string; suffix: string; hits: number } | null>(null);
   // Imperative ref to the native camera component (for triggerCapture).
   const nativeCamRef = useRef<NativeScanCameraHandle | null>(null);
   // Timeout pendiente del shutter nativo (no-match feedback). Se guarda en un
@@ -214,26 +216,90 @@ export function ScanScreen({ navigation }: ScanScreenProps) {
     [handleCodeFound],
   );
 
+  // ── AUTO-mode confirmation gate ──────────────────────────────────────────
+  //
+  // Root cause (2026-07-20): AUTO mode used to call handleScanResults straight
+  // off a SINGLE frame's top match. During a card swap, the frame processor
+  // doesn't necessarily see "no card" between removing card A and placing card
+  // B — a moving hand or a mid-transition partial view can still satisfy Stage-1
+  // (especially the region-segmentation fallback added for foils, which only
+  // requires a plausibly-card-shaped texture blob, not an actual card). That
+  // transient garbage crop still hashes to SOMETHING, and AHASH_MAX_DISTANCE
+  // (235/768 bits) is loose enough — 38.5% of cards have another card within
+  // 235 bits — that a bad crop can score "accepted" purely by chance. Trusting
+  // one frame meant one unlucky transition frame silently added a random card.
+  //
+  // Fix: require the SAME top match to win 2 consecutive AUTO captures before
+  // committing the add. A genuinely held card matches its own code repeatedly
+  // (device-measured: several cardReady/match cycles per second of holding);
+  // transition noise is a different guess almost every frame (different partial
+  // view → different nearest hash each time), so it essentially never repeats
+  // twice running. Only gates the AUTO loops (native + focus-box); TAP mode is
+  // NOT gated — a manual shutter press is already the user's confirmation, and
+  // making it wait for a second frame would make single-tap capture feel broken.
+  const CONFIRM_HITS = 2;
+  const handleAutoScanResults = useCallback(
+    (results: Array<{ code: string; suffix: string; score: number }>) => {
+      if (!results.length) {
+        pendingConfirmRef.current = null; // any non-match breaks a building streak
+        return;
+      }
+      const top = results[0];
+      const key = `${top.code}${top.suffix}`;
+      const prev = pendingConfirmRef.current;
+      if (prev && prev.key === key) {
+        const hits = prev.hits + 1;
+        console.log('[SCANDBG] confirm ' + key + ' hits=' + hits + (hits >= CONFIRM_HITS ? ' -> ADD' : ' (need ' + CONFIRM_HITS + ')'));
+        if (hits >= CONFIRM_HITS) {
+          pendingConfirmRef.current = null;
+          handleScanResults(results);
+          return;
+        }
+        pendingConfirmRef.current = { ...prev, hits };
+      } else {
+        console.log('[SCANDBG] confirm ' + key + ' hits=1 (new streak, prev was ' + (prev?.key ?? 'none') + ')');
+        pendingConfirmRef.current = { key, code: top.code, suffix: top.suffix, hits: 1 };
+      }
+    },
+    [handleScanResults],
+  );
+
   // ── Native camera callbacks ────────────────────────────────────────────────
 
   const onNativeCardReady = useCallback(
     async (uri: string) => {
+      console.log('[SCANDBG] cardReady paused=' + pausedRef.current + ' mode=' + scanMode + ' uriLen=' + (uri?.length ?? 0));
       if (pausedRef.current) return;
       pendingUriRef.current = uri;
 
       if (scanMode === 'auto') {
         pausedRef.current = true; // evitar re-fire mientras se procesa
-        const results = await matchTopK(uri, undefined, 3);
-        pausedRef.current = false;
-        if (results.length) handleScanResults(results);
+        try {
+          const results = await matchTopK(uri, undefined, 3);
+          console.log('[SCANDBG] match results=' + results.length +
+            (results[0] ? ' top=' + results[0].code + '@' + results[0].score.toFixed(3) : ''));
+          handleAutoScanResults(results); // AUTO: requires 2 consecutive same-card hits
+        } catch (e) {
+          console.log('[SCANDBG] match THREW: ' + String(e));
+        } finally {
+          pausedRef.current = false; // SIEMPRE liberar, aunque matchTopK falle
+        }
         // No-match feedback only in auto mode; in tap mode the shutter handles it.
       }
       // En TAP mode solo guardamos la URI; el shutter la dispara.
     },
-    [scanMode, handleScanResults],
+    [scanMode, handleAutoScanResults],
   );
 
+  // onQuadChange se llama en CADA frame (~30 fps). NUNCA loguear aquí sin filtrar:
+  // un console.log por frame satura el bridge JS y ahoga el pipeline. Solo en la
+  // transición detectado↔no-detectado.
+  const lastQuadLogRef = useRef<boolean | null>(null);
   const onQuadChange = useCallback((detected: boolean) => {
+    if (lastQuadLogRef.current !== detected) {
+      lastQuadLogRef.current = detected;
+      console.log('[SCANDBG] quad detected -> ' + detected);
+    }
     setIsCardDetected(detected);
     if (!detected) pendingUriRef.current = null;
   }, []);
@@ -350,7 +416,7 @@ export function ScanScreen({ navigation }: ScanScreenProps) {
             3,
           );
           if (!cancelled && !pausedRef.current) {
-            if (results.length) handleScanResults(results);
+            handleAutoScanResults(results); // AUTO: requires 2 consecutive same-card hits
             // No showNoMatch here — auto-loop runs every 1.5 s so continuous
             // "not found" pulses would be noisy. Silence is fine for the loop.
           }
@@ -364,7 +430,7 @@ export function ScanScreen({ navigation }: ScanScreenProps) {
 
     const interval = setInterval(scanOnce, 1500);
     return () => { cancelled = true; clearInterval(interval); };
-  }, [nativeMode, isFocused, permission?.granted, scanMode, handleScanResults, screenW, screenH]);
+  }, [nativeMode, isFocused, permission?.granted, scanMode, handleAutoScanResults, screenW, screenH]);
 
   // ── Permission gate ────────────────────────────────────────────────────────
 

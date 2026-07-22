@@ -61,6 +61,43 @@ do not stage them. **Follow-ups still pending** from the scanner removal: run
 
 ---
 
+### B-12 SOLVED (offline): foils fail on BORDER CONTRAST, not holo pattern — fix is region-segmentation, not edge-finding (2026-07-20, measured on real photos)
+User observed alt-arts/SRs scan poorly and guessed the holographic border was the
+cause. Correct — but the mechanism is **border contrast**, not the holo pattern.
+
+**Device timings first** (`[SCANDBG]`, sustained-detection window before the quad
+is lost): plain card **~2470 ms** → always captures. Yamato SR **~6900 ms** → always
+captures. Sakazuki / Boa Hancock / Mr.3 alt-arts **~220 ms** → never capture. Photos
+explain the split: **Yamato has a BLACK border** (high contrast on the light table),
+the failing ones have **light holographic borders on a light table** → almost no
+gradient → Canny never finds the outer contour at all. No dwell/jitter constant
+fixes that (tried and reverted; see NativeScanCamera notes).
+
+**Offline reproduction + fix search** — new `scripts/eval_detect_foil.py` (edge
+recipes × quad extractors) and `scripts/eval_detect_region.py` (region
+segmentation), run on **real photos pulled off the device** (`adb pull` from DCIM;
+note Git Bash mangles `/sdcard/...` → use `MSYS_NO_PATHCONV=1`):
+
+| approach | result |
+|---|---|
+| `Canny + approxPolyDP==4` (current) | **0/3** on the failing foils — reproduces the bug exactly |
+| `Canny + minAreaRect` | "3/3" but **FALSE POSITIVE** — overlays showed it grabbing *internal* rectangles (effect box / art area), not the card |
+| **`Canny(40,120)` → local edge-density (boxFilter 25×25) → Otsu → close/open → largest blob → convexHull → minAreaRect** | **3/3 correct**, visually verified |
+
+**Full validation 7/7** (never trust the area+aspect check alone — it accepted the
+wrong rectangles above; always *look at the overlay*): 3 failing foils ✅, Yamato ✅,
+2 plain cards ✅, and **empty table correctly REJECTED** (0.3 % area, under the 4 %
+floor) — no card invented on a blank surface.
+
+**Key insight:** don't hunt the card's *border edge* (it may not exist); segment the
+card as a *region* — the art is dense/textured, the table is smooth.
+
+**Portability to the worklet confirmed:** `fast-opencv` exposes `boxFilter`,
+`morphologyEx`, `threshold` (Otsu), `normalize`, `convexHull`, `minAreaRect`. It has
+**no `boxPoints`**, but `toJSValue(rotatedRect)` returns
+`{centerX, centerY, width, height, angle}` — derive the 4 corners with plain
+trigonometry in the worklet.
+
 ### NEGATIVE RESULT: corner precision is NOT the B-14 bottleneck — do not "raise RES + add sub-pixel refinement" (2026-07-16, measured)
 Set out to implement the long-standing B-14 next-step hypothesis (raise
 `RES_W`/`RES_H`, add sub-pixel corner refinement). **Measured it first, and the
@@ -2124,6 +2161,85 @@ plan). Static data (card index, prices, images) is never sent to Supabase.
   offline can be resurrected if B logs in and pushes first. Acceptable for v1.
 
 ## Known Bugs
+
+### B-15 — Scanner: foil detection fix + AUTO false-positive fix — IMPROVED, NOT CLOSED (2026-07-20, device-verified better; deeper review still needed)
+Same session as the region-segmentation foil fix below. Two DISTINCT problems,
+found and fixed in sequence — keep them straight, they have different root causes:
+
+**Problem 1 — foils not detected at all.** Root-caused to border CONTRAST, not
+the holo pattern (device timings: plain card sustains detection ~2470 ms,
+Yamato SR with a BLACK border ~6900 ms, light-holo-border SRs only ~220 ms —
+Canny finds no gradient on a light border against a light table). Fixed with a
+region-segmentation fallback in `cardDetect.ts` (`detectCardRegionQuad`):
+texture-density segmentation (Canny → boxFilter density → Otsu → morphology →
+largest blob → `minAreaRect`) instead of edge-hunting. **Edge detection still
+runs FIRST** (`detectCardEdgeQuad`) because its corners are measurably more
+precise (matched at distance 111-114/768 vs region's 170-177 on the same real
+photos) — region is only a rescue for cards edge detection can't see at all.
+Validated offline 7/7 on real device photos (3 failing foils + Yamato + 2 plain
+cards, all correct; empty table correctly rejected) before ever touching the
+worklet — see `scripts/eval_detect_foil.py` / `eval_detect_region.py`.
+
+Two real `fast-opencv` API bugs found and fixed while porting this (same class
+of "guessed signature" mistake the module's own comments warn about):
+- `normalize(src, dst, alpha, normType)` has **no `beta` parameter** — the usual
+  5-arg NORM_MINMAX call silently fed 255 as `normType`, producing an all-zero
+  Mat → Otsu-on-zeros → empty mask → 0 blobs. This is why the fix worked in the
+  offline Python harness but returned null on every real device frame. Verified
+  offline that dropping `normalize()` entirely still detects 6/6 (Otsu doesn't
+  need a pre-stretched histogram).
+- `convexHull` expects a `Mat`, not a `PointVector`. Removed rather than
+  re-typed: verified on 16 real contours that `minAreaRect(contour)` and
+  `minAreaRect(convexHull(contour))` are identical to 0.0000 px — the hull step
+  was mathematically redundant here.
+
+**Problem 2 — AUTO mode started adding random wrong cards on card SWAPS.**
+Discovered only after Problem 1 was fixed (foils now detect, but so does
+transition noise). Root cause: AUTO trusted a SINGLE frame's top match with no
+confirmation. During a swap, a moving hand or a mid-transition partial view can
+still satisfy Stage-1 — especially the new region path, which only requires a
+plausibly card-shaped texture blob, not real card content — and that garbage
+crop hashes to *something*. `AHASH_MAX_DISTANCE` (235/768 bits) is loose enough
+(38.5% of cards have another card within 235 bits, per earlier calibration)
+that a bad crop can score "accepted" by chance. This was a known, pre-existing
+architectural gap — flagged as unimplemented QoL after B-14 ("frame-to-frame
+consistency voting") — that the new region path made easy to trigger.
+
+**Fix:** `ScanScreen.tsx` gained `handleAutoScanResults` — AUTO mode now
+requires the SAME top match to win 2 consecutive captures before calling
+`handleCodeFound`/adding to the collection (`pendingConfirmRef`, `CONFIRM_HITS
+= 2`). Transition garbage is a different guess almost every frame and essentially
+never repeats twice running; a genuinely held card matches its own code
+repeatedly. **Only gates the two AUTO loops** (native `onNativeCardReady` +
+the Expo Go focus-box interval) — **TAP mode is deliberately NOT gated**, since
+a manual shutter press is already the user's confirmation gesture.
+
+**Status per user (2026-07-20, device-tested): "funciona bastante mejor, hay
+algún falso positivo pero por ahora lo dejamos así."** Improved, not solved.
+**Explicitly flagged by the user for a deeper follow-up pass — do not consider
+this closed.** Next-session options, none attempted yet (don't guess constants
+again without data, per this session's own lesson):
+- Raise `CONFIRM_HITS` to 3 — cheap to try, adds latency, unverified tradeoff.
+- Tighten `detectCardRegionQuad`'s acceptance so it's harder for a hand/motion
+  blob to pass — needs REAL transition-frame photos (hand mid-swap, motion
+  blur) to calibrate against; none exist yet. Do not hand-tune blind.
+- Blur/sharpness reject (e.g. variance-of-Laplacian) before hashing, to catch
+  motion-blurred transition frames specifically.
+- A stricter accept floor specifically for AUTO auto-add vs. the looser floor
+  used for TAP/manual ranking, since AUTO commits without human review.
+- **No scan history exists** (`ScanScreen`'s `lastAdded` holds only the single
+  most recent card, overwritten on every add) — makes auditing false positives
+  after the fact hard. A lightweight scan log (last N adds + undo per entry)
+  would help both real usage and future debugging sessions. Worth its own QoL
+  entry regardless of the false-positive work.
+- **User's collection still contains false-positive adds from BEFORE this fix**
+  (synced to Supabase) — offered to help audit/clean via Binder → Collection,
+  not yet done as of this entry.
+- `[SCANDBG]` instrumentation is still LIVE in `cardDetect.ts` (region blob
+  stats, throttled 1/30 frames) and `ScanScreen.tsx` (`cardReady`/`match`/
+  `confirm` logs) — left in deliberately since the user paused mid-review, not
+  finished. Remove before any commit, same discipline as every prior SCANDBG
+  round this repo has done (search `SCANDBG`).
 
 ### B-14 — Scanner: rectified crop comes out rotated → wrong region hashed — PARTIALLY FIXED (2026-07-15)
 - **Files:** `app/src/lib/phash.ts` (`computeAhash` gained a `rotate` param),

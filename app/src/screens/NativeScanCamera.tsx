@@ -31,8 +31,33 @@ const RES_H = 640;
 
 // Quad is "stable" when its centre stayed within this many resized-px for ≥ the
 // dwell time below; only then do we rectify + identify (avoids hammering Stage-2).
+//
+// STABLE_MS device-calibrated 2026-07-20 (Xiaomi, real cards, [SCANDBG] timings).
+// Measured sustained-detection windows:
+//   • plain card              ~2470 ms  → always captured
+//   • SR that detects well    ~6900 ms  → always captured (e.g. OP16-098 Yamato)
+//   • SR that detects poorly   ~220 ms  → never captured
+// At the old 300 ms dwell, an SR sitting in the ~200-240 ms band fell just short
+// and never fired; 150 ms recovers that band. Hammering Stage-2 is already
+// prevented by the post-capture cooldown (lastTs = now + 500), and motion is still
+// gated by STABLE_PX — the dwell was never the real anti-bounce guard.
+//
+// NOTE: this does NOT make every foil work. The ~220 ms cases are cards the Canny
+// detector simply loses once held still (the patterned holo border breaks the outer
+// contour); no dwell value fixes those — see AGENTS.md for the Stage-1 options.
+// STABLE_PX left at 14: a "quad centre jitter" hypothesis (loosening to 28) was
+// tried on-device and DISPROVED — the SRs that fail are not jittering, they stop
+// being detected at all once held still (see STABLE_MS note). Reverted rather
+// than shipping an unevidenced loosening that would also let moving cards capture.
 const STABLE_PX = 14;
-const STABLE_MS = 300;
+const STABLE_MS = 150;
+
+// Flicker tolerance: classical CV (Canny/contours) loses the card's quad on the
+// odd frame even while it's held steady (device-observed: detection alternates
+// true/false frame-to-frame). Resetting the stability timer on the FIRST missed
+// frame meant AUTO never reached STABLE_MS → never captured. Only give up on the
+// card after this many CONSECUTIVE misses (~200 ms at 30 fps).
+const MISS_GRACE = 6;
 
 // Size of each L-shaped corner bracket drawn at the card corners.
 const BRACKET_LEN = 22;
@@ -72,6 +97,10 @@ function NativeScanCamera({ isActive, onCardReady, onQuadChange }, ref) {
   const lastY        = useSharedValue(0);
   // Set to true by triggerCapture() so the next frame with any quad fires immediately.
   const forceCapture = useSharedValue(false);
+  // Consecutive frames with no detected quad (for MISS_GRACE flicker tolerance).
+  const missCount    = useSharedValue(0);
+  // SCANDBG only (temporary): frame counter to throttle debug logging.
+  const dbgFrames    = useSharedValue(0);
 
   useImperativeHandle(ref, () => ({
     triggerCapture: () => { forceCapture.value = true; },
@@ -92,13 +121,26 @@ function NativeScanCamera({ isActive, onCardReady, onQuadChange }, ref) {
         dataType: 'uint8',
       });
       const buf = { data: resized as Uint8Array, width: RES_W, height: RES_H };
-      const q = detectCardQuad(buf);
-      onQuad(q);
+      // SCANDBG (temporary): log the region pass's blob stats 1 frame in 30.
+      // NEVER log every frame here — a per-frame console.log saturates the JS
+      // bridge and starves the whole detect→match pipeline (learned the hard way).
+      dbgFrames.value = dbgFrames.value + 1;
+      const q = detectCardQuad(buf, dbgFrames.value % 30 === 0);
       if (!q) {
-        lastTs.value = 0;
-        forceCapture.value = false; // clear flag if card leaves frame
+        // Flicker tolerance: a single missed frame is almost always Canny noise,
+        // not the card leaving. Keep the stability timer + overlay alive until
+        // MISS_GRACE consecutive misses, so AUTO can still reach STABLE_MS while
+        // the card is held steady but detected only intermittently.
+        missCount.value += 1;
+        if (missCount.value >= MISS_GRACE) {
+          onQuad(null);
+          lastTs.value = 0;
+          forceCapture.value = false; // clear flag only once the card really left
+        }
         return;
       }
+      missCount.value = 0;
+      onQuad(q);
 
       // Quad centre → stability check.
       const cx = (q[0].x + q[1].x + q[2].x + q[3].x) / 4;
@@ -130,7 +172,7 @@ function NativeScanCamera({ isActive, onCardReady, onQuadChange }, ref) {
         if (uri) onStable(uri);
       }
     },
-    [resize, forceCapture],
+    [resize, forceCapture, missCount],
   );
 
   if (!device) {
