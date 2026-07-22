@@ -2460,6 +2460,17 @@ OP01-001 → "TRAITS: Supernovas · Straw Hat Crew" chips → tapped "Straw Hat 
 (411 is high because the search haystack also matches effect text — acceptable
 fuzzy behaviour; the user sees the term and can refine.)
 
+### Deck color-legality warning — done (2026-07-20, web-verified)
+`DeckStats` now enforces the core OPTCG deck-building rule: every non-leader card
+must share ≥1 colour with the leader. Computes `offColor` (codes of cards that
+share no colour with `leader.colors`) and shows a red warning row (`colors.down`,
+`close` icon) listing up to 6 offending codes. Advisory only — no hard block,
+mirroring the existing over-50 warning; only checked when a coloured leader is
+present (half-built decks aren't flagged), and cards with no declared colour are
+skipped rather than flagged. i18n `deck.offColor` (en+es). **Web-verified**: red
+Zoro leader (OP01-001) + OP01-016 (red, legal) + OP01-070/OP01-078 (blue) → warning
+"2 off-color card(s) … OP01-070, OP01-078"; re-seeded all-red deck → no warning.
+
 ### Deck completion bar — done (2026-07-16, web-verified)
 `DeckStats` gained a completion row: owned-vs-required copies (per-card capped, so
 owning 6 of a 4-of doesn't inflate) as `have/needed · %` plus a `colors.ghost`

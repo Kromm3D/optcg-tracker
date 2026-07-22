@@ -148,6 +148,7 @@ export const en = {
   'deck.share': 'Share',
   'deck.stats': 'Deck stats',
   'deck.completion': 'Owned',
+  'deck.offColor': '{n} off-color card(s) — must match leader color:',
   'deck.costCurve': 'Cost curve',
   'deck.colors': 'Colors',
   'deck.typeLeader': 'Leader',

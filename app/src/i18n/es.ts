@@ -149,6 +149,7 @@ export const es: Record<TKey, string> = {
   'deck.share': 'Compartir',
   'deck.stats': 'Estadísticas del mazo',
   'deck.completion': 'En propiedad',
+  'deck.offColor': '{n} carta(s) de color inválido — deben coincidir con el líder:',
   'deck.costCurve': 'Curva de coste',
   'deck.colors': 'Colores',
   'deck.typeLeader': 'Líder',

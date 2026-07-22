@@ -6,6 +6,7 @@ import React, { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import type { Card } from '../types';
 import { colors, fonts, radii, spacing, OPTCG_COLORS, COLOR_KEYS, colorOf } from '../theme';
+import { Icon } from './Icon';
 import { useT } from '../lib/i18n';
 
 export type DeckStatItem = { card: Card; qty: number; owned?: number };
@@ -47,6 +48,20 @@ export function DeckStats({ items }: { items: DeckStatItem[] }) {
 
     const leader = items.find((i) => i.card.type === 'Leader')?.card;
 
+    // Legalidad de color (regla OPTCG): cada carta no-líder debe compartir al
+    // menos un color con el líder. Solo se puede comprobar si hay líder con
+    // color; si no, no marcamos nada (mazo a medio construir).
+    const leaderColors = new Set(leader?.colors ?? []);
+    const offColor: string[] = [];
+    if (leaderColors.size > 0) {
+      for (const { card } of nonLeader) {
+        const cardColors = card.colors ?? [];
+        // Sin color declarado → no se puede juzgar; se ignora (no se marca).
+        if (cardColors.length === 0) continue;
+        if (!cardColors.some((c) => leaderColors.has(c))) offColor.push(card.code);
+      }
+    }
+
     // Completado: copias en propiedad frente a las requeridas, capadas por carta
     // (tener 6 de una carta que el mazo pide x4 cuenta como 4, no infla el total).
     let needed = 0;
@@ -60,7 +75,7 @@ export function DeckStats({ items }: { items: DeckStatItem[] }) {
 
     return {
       totalCards, typeCounts, curve, curveMax, colorCounts, colorTotal, leader,
-      needed, have, completionPct, hasOwnedData,
+      needed, have, completionPct, hasOwnedData, offColor,
     };
   }, [items]);
 
@@ -77,6 +92,19 @@ export function DeckStats({ items }: { items: DeckStatItem[] }) {
           </Text>
         ) : null}
       </View>
+
+      {/* Aviso de legalidad de color (regla OPTCG) */}
+      {stats.offColor.length > 0 ? (
+        <View style={s.warnRow}>
+          <Icon name="close" size={14} color={colors.down} />
+          <Text style={s.warnText}>
+            {t('deck.offColor', { n: stats.offColor.length })}
+            {'  '}
+            <Text style={s.warnCodes}>{stats.offColor.slice(0, 6).join(', ')}
+              {stats.offColor.length > 6 ? '…' : ''}</Text>
+          </Text>
+        </View>
+      ) : null}
 
       {/* Completado: cartas en propiedad vs. requeridas */}
       {stats.hasOwnedData ? (
@@ -175,6 +203,19 @@ const s = StyleSheet.create({
   title: { fontSize: 15, fontFamily: fonts.uiBold, color: colors.text },
   leader: { flex: 1, fontSize: 12, fontFamily: fonts.ui, color: colors.textMut, textAlign: 'right' },
 
+  warnRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 6,
+    backgroundColor: colors.surface2,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.down,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+  },
+  warnText: { flex: 1, fontSize: 12, fontFamily: fonts.uiSemi, color: colors.down, lineHeight: 16 },
+  warnCodes: { fontFamily: fonts.ui, color: colors.textMut },
   completion: { gap: 6 },
   completionHead: {
     flexDirection: 'row',
