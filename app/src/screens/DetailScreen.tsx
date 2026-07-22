@@ -25,6 +25,7 @@ import { RarityPip } from '../components/RarityPip';
 import { Counter } from '../components/Counter';
 import { resolveImageUris } from '../lib/images';
 import { adjust, getCount, getCountSync, subscribe as subColl } from '../lib/collection';
+import { getCachedDecks, subscribe as subDecks } from '../lib/decks';
 import { buildCardmarketVariantUrl } from '../lib/cardmarket';
 import {
   isInAnyWishlist,
@@ -50,6 +51,23 @@ export function DetailScreen({ route, navigation }: DetailScreenProps) {
     card?.variants.findIndex((v) => v.suffix === (suffix ?? '')) ?? 0,
   );
   const [heroIdx, setHeroIdx] = useState(initialHero);
+
+  // Decks that include this card (by base code). Local read from the decks store;
+  // re-runs when decks change. Each entry: { id, name, qty required in that deck }.
+  const [usedInDecks, setUsedInDecks] = useState<Array<{ id: string; name: string; qty: number }>>([]);
+  useEffect(() => {
+    const compute = () => {
+      const hits = getCachedDecks()
+        .map((d) => {
+          const qty = d.cards.find((c) => c.code === code)?.qty ?? 0;
+          return qty > 0 ? { id: d.id, name: d.name, qty } : null;
+        })
+        .filter((x): x is { id: string; name: string; qty: number } => x !== null);
+      setUsedInDecks(hits);
+    };
+    compute();
+    return subDecks(compute);
+  }, [code]);
 
   const refreshWish = useCallback(() => {
     isInAnyWishlist(code).then(setWished);
@@ -253,6 +271,29 @@ export function DetailScreen({ route, navigation }: DetailScreenProps) {
         <Text style={s.cmText}>{t('detail.priceCardmarket')}</Text>
         <Icon name="external" size={16} color="#fff" />
       </Pressable>
+
+      {/* Used in your decks */}
+      {usedInDecks.length > 0 ? (
+        <View style={{ paddingHorizontal: 18, marginTop: 26 }}>
+          <Text style={s.sectionTitle}>
+            {t('detail.usedInDecks')} · {usedInDecks.length}
+          </Text>
+          {usedInDecks.map((d) => (
+            <Pressable
+              key={d.id}
+              style={({ pressed }) => [s.deckRow, pressed && pressedStyle]}
+              onPress={() => navigation.navigate('DeckDetail', { deckId: d.id })}
+              accessibilityRole="button"
+              accessibilityLabel={d.name}
+            >
+              <Icon name="layers" size={18} color={colors.accent} />
+              <Text style={s.deckName} numberOfLines={1}>{d.name}</Text>
+              <Text style={s.deckQty}>×{d.qty}</Text>
+              <Icon name="chevR" size={16} color={colors.textMut} />
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
 
       {/* Variants */}
       <View style={{ paddingHorizontal: 18, marginTop: 26 }}>
@@ -497,6 +538,20 @@ const s = StyleSheet.create({
     marginBottom: 12,
     letterSpacing: 0.3,
   },
+  deckRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    marginBottom: 8,
+  },
+  deckName: { flex: 1, fontSize: 14, fontFamily: fonts.uiSemi, color: colors.text },
+  deckQty: { fontSize: 13, fontFamily: fonts.uiBold, color: colors.accent },
   varRow: {
     flexDirection: 'row',
     backgroundColor: colors.surface,

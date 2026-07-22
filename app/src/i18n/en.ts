@@ -271,6 +271,7 @@ export const en = {
   'detail.traits': 'Traits',
   'detail.traitSearch': 'Find cards with trait {trait}',
   'detail.variants': 'Variants',
+  'detail.usedInDecks': 'In your decks',
   'detail.priceCardmarket': 'View price on Cardmarket',
   'detail.notFound': 'Card not found',
 

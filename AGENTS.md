@@ -2460,6 +2460,15 @@ OP01-001 → "TRAITS: Supernovas · Straw Hat Crew" chips → tapped "Straw Hat 
 (411 is high because the search haystack also matches effect text — acceptable
 fuzzy behaviour; the user sees the term and can refine.)
 
+### Card detail "In your decks" — done (2026-07-20, web-verified)
+`DetailScreen` now shows which of the user's decks include the card being viewed,
+as a tappable list (deck name + required qty + chevron) above the Variants
+section. Reads `getCachedDecks()` locally, matched by base code, re-computed on
+`subDecks`; hidden when the card is in no deck. Tapping a row navigates to that
+`DeckDetail`. i18n `detail.usedInDecks` (en+es). **Web-verified end-to-end**:
+seeded two decks using OP01-016 (×4 and ×2) → detail showed "In your decks · 2 ·
+Zoro Aggro ×4 · Second Deck ×2"; tapping "Zoro Aggro" navigated to its DeckDetail.
+
 ### Deck color-legality warning — done (2026-07-20, web-verified)
 `DeckStats` now enforces the core OPTCG deck-building rule: every non-leader card
 must share ≥1 colour with the leader. Computes `offColor` (codes of cards that

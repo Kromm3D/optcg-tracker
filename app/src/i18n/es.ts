@@ -272,6 +272,7 @@ export const es: Record<TKey, string> = {
   'detail.traits': 'Rasgos',
   'detail.traitSearch': 'Buscar cartas con el rasgo {trait}',
   'detail.variants': 'Variantes',
+  'detail.usedInDecks': 'En tus mazos',
   'detail.priceCardmarket': 'Ver precio en Cardmarket',
   'detail.notFound': 'Carta no encontrada',
 
