@@ -112,7 +112,7 @@ enseña nada, sólo puntúa.
 - El matchup (favorable/igualado/desfavorable) lo **marca el usuario** y se
   guarda por par (mazo, líder rival). No lo inventamos: no tenemos datos de
   winrate, y la nota deja claro que el matchup lo conoces por reps.
-- **v2 (idea, no en la primera entrega):** key cards específicas por matchup —
+- **v2 — ✅ hecho 2026-09-14:** key cards específicas por matchup —
   la nota insiste en que contra control mulliganeas por tus herramientas de
   late game aunque pierdas "buena curva".
 

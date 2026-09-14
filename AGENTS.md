@@ -38,6 +38,24 @@ imágenes locales (2026-08-21) vive ahora en su propia rama `feature/local-image
 
 ## Current uncommitted state (read before committing)
 
+### 2026-09-14 (2) — Mulligan v2: key cards por matchup (typecheck-green, web-verified, NOT device-verified)
+
+Idea "v2" del spec (§4): contra control mulliganeas por late game aunque
+pierdas curva, así que las key cards dependen del rival.
+- `lib/mulliganConfig.ts`: campo opcional `matchupKeyCards?: Record<leader, string[]>`
+  (opcional a propósito → sin bump de clave; las configs viejas no lo traen).
+  `getKeyCardsFor(deckId, opponent)` devuelve `{ codes, specific }`: la lista
+  del matchup si tiene ≥1 carta, si no las del mazo. `toggleMatchupKeyCard`,
+  `isMatchupKeyCard`, `clearMatchupKeyCards`.
+- `MulliganSetupSheet`: con líder rival elegido aparecen chips "Las del mazo /
+  Contra X" (+ "Usar las del mazo" para vaciar). El grid edita la lista activa.
+  Fix de paso: `flexShrink: 1` en sheet y ScrollView — sin eso el contenido se
+  salía del modal en web y no hacía scroll.
+- `MulliganScreen`: puntúa con `getKeyCardsFor`; chip acento "Key cards contra
+  X" cuando se están usando específicas.
+- i18n: 5 claves `mulligan.keyScope*` / `mulligan.keyCardsVs`.
+Verificado en preview web con viewport móvil (375×812).
+
 ### 2026-09-14 — Mulligan Trainer: UI + setup + simulación (typecheck-green, web-verified, NOT device-verified)
 
 **Qué:** la pantalla del entrenador de mulligan sobre `lib/mulligan.ts` y
@@ -86,7 +104,9 @@ sanos. Mazo de prueba sembrado en `localStorage` (`optcg.decks.v2`).
 - **No probado en dispositivo** (modal, teclado del buscador, scroll del sheet).
 - Datos: **19 cartas no-líder con `cost: null`** en el índice (todas Event, p.ej.
   OP02-068, OP03-072, OP04-016). El scorer las trata como no jugables en la
-  curva. Habría que revisar el scraper para esos eventos.
+  curva. Comprobado en la web oficial: muestra `Cost: -` para ellos (p.ej.
+  OP02-068 en series=569102), así que es la fuente, no el scraper. Fix posible:
+  fichero de overrides manual en el pipeline.
 - Calibración: la curva cuenta un coste 1 como "cubrir" DON!! 4 (greedy por
   turno). Con la mano 8/1/1/5/1 dio 10/10. Es lo que dice el spec, pero se nota
   generoso — candidato a ajustar en `CURVE_WEIGHTS` / `fitCurve` tras jugar.
@@ -3174,7 +3194,7 @@ clean in a secure context. Not device-verified (native Share path).
 Official OPTCG packs include a barcode or QR code on some products. Could be a faster scan path
 than ML Kit text recognition on card codes, especially for bulk scanning.
 
-### 5. Set release calendar
+### ~~5. Set release calendar~~ — ya existía (`components/ReleaseCalendar.tsx`, tile en Home); backlog desactualizado, marcado 2026-09-14
 A dedicated view or HomeScreen tile showing upcoming set release dates sourced from `setMeta.ts`
 (or fetched from the scraper). Useful for collectors planning purchases.
 

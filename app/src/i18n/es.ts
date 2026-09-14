@@ -558,4 +558,9 @@ export const es: Record<TKey, string> = {
   'mulligan.simKeep': 'Manos para quedarse',
   'mulligan.simKeyCard': '{n}% de manos abren con key card',
   'mulligan.simCurve': 'Turno {turn}{don}: jugable en el {n}% de manos',
+  'mulligan.keyScopeDeck': 'Las del mazo',
+  'mulligan.keyScopeMatchup': 'Contra {name}',
+  'mulligan.keyScopeHint': 'Lista específica de este matchup. Vacía = valen las del mazo.',
+  'mulligan.keyScopeReset': 'Usar las del mazo',
+  'mulligan.keyCardsVs': 'Key cards contra {name}',
 };

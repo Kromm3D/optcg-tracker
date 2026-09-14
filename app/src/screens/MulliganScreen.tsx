@@ -46,6 +46,7 @@ import type {
 } from '../lib/mulligan';
 import {
   getDeckConfig,
+  getKeyCardsFor,
   getMatchup,
   loadMulliganConfig,
   setLastSetup,
@@ -166,8 +167,8 @@ export function MulliganScreen({ route, navigation }: MulliganScreenProps) {
     return () => { alive = false; };
   }, [deckId]);
 
-  const config = useMemo(() => getDeckConfig(deckId), [deckId, configTick]);
-  const keyCards = config.keyCards;
+  const keySet = useMemo(() => getKeyCardsFor(deckId, opponent), [deckId, opponent, configTick]);
+  const keyCards = keySet.codes;
   const matchup = getMatchup(deckId, opponent);
 
   const total = deck ? deckTotal(deck) : 0;
@@ -275,6 +276,11 @@ export function MulliganScreen({ route, navigation }: MulliganScreenProps) {
           <Text style={s.chip}>{goingFirst ? t('mulligan.first') : t('mulligan.second')}</Text>
           <Text style={s.chip} numberOfLines={1}>{opponentName}</Text>
           <Text style={s.chip}>{t(`mulligan.matchup.${matchup}` as const)}</Text>
+          {keySet.specific && opponent ? (
+            <Text style={[s.chip, s.chipAccent]} numberOfLines={1}>
+              {t('mulligan.keyCardsVs', { name: CARDS[opponent]?.name ?? opponent })}
+            </Text>
+          ) : null}
         </View>
 
         {!canDeal ? (
@@ -493,6 +499,7 @@ const s = StyleSheet.create({
     paddingVertical: 5,
     maxWidth: '60%',
   },
+  chipAccent: { borderColor: colors.accent, color: colors.accent },
   warn: {
     fontSize: 13,
     fontFamily: fonts.ui,

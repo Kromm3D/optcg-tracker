@@ -557,6 +557,11 @@ export const en = {
   'mulligan.simKeep': 'Keepable hands',
   'mulligan.simKeyCard': '{n}% of hands open with a key card',
   'mulligan.simCurve': 'Turn {turn}{don}: playable in {n}% of hands',
+  'mulligan.keyScopeDeck': 'Deck default',
+  'mulligan.keyScopeMatchup': 'Vs {name}',
+  'mulligan.keyScopeHint': 'Matchup-specific list. Empty = deck default applies.',
+  'mulligan.keyScopeReset': 'Use deck default',
+  'mulligan.keyCardsVs': 'Key cards vs {name}',
 };
 
 export type TKey = keyof typeof en;

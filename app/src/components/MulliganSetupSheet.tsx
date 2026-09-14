@@ -29,11 +29,14 @@ import { resolveImageUris } from '../lib/images';
 import type { Deck } from '../lib/decks';
 import type { Matchup, TurnOrder } from '../lib/mulligan';
 import {
+  clearMatchupKeyCards,
   getDeckConfig,
   getMatchup,
   isKeyCard,
+  isMatchupKeyCard,
   setMatchup,
   toggleKeyCard,
+  toggleMatchupKeyCard,
   MAX_KEY_CARDS,
 } from '../lib/mulliganConfig';
 
@@ -64,6 +67,8 @@ export function MulliganSetupSheet({
   const toast = useToast();
   const insets = useSafeAreaInsets();
   const [gridW, setGridW] = useState(0);
+  // Qué lista de key cards se edita: la del mazo o la del matchup actual.
+  const [keyScope, setKeyScope] = useState<'deck' | 'matchup'>('deck');
   const [query, setQuery] = useState('');
   // Fuerza re-render tras toggles de key card (el módulo notifica por subscribe,
   // pero la hoja lee de forma síncrona y quiere reflejarlo al instante).
@@ -79,13 +84,23 @@ export function MulliganSetupSheet({
     [deck.cards],
   );
 
-  const keyCount = getDeckConfig(deck.id).keyCards.length;
+  const cfg = getDeckConfig(deck.id);
   const matchup = getMatchup(deck.id, opponentLeader);
   const opponentCard = opponentLeader ? CARDS[opponentLeader] : null;
+  const editingMatchup = keyScope === 'matchup' && !!opponentLeader;
+  const matchupList = opponentLeader ? cfg.matchupKeyCards?.[opponentLeader] ?? [] : [];
+  const keyCount = editingMatchup ? matchupList.length : cfg.keyCards.length;
+  const isMarked = (code: string) =>
+    editingMatchup && opponentLeader
+      ? isMatchupKeyCard(deck.id, opponentLeader, code)
+      : isKeyCard(deck.id, code);
   const thumbW = gridW ? Math.floor((gridW - 8 * (KEY_COLUMNS - 1)) / KEY_COLUMNS) : 0;
 
   const onToggleKey = async (code: string) => {
-    const ok = await toggleKeyCard(deck.id, code);
+    const ok =
+      editingMatchup && opponentLeader
+        ? await toggleMatchupKeyCard(deck.id, opponentLeader, code)
+        : await toggleKeyCard(deck.id, code);
     if (!ok) toast({ message: t('mulligan.keyCardsFull', { max: MAX_KEY_CARDS }) });
     setTick((n) => n + 1);
   };
@@ -104,7 +119,11 @@ export function MulliganSetupSheet({
           <View style={s.handle} />
           <Text style={s.title}>{t('mulligan.setup')}</Text>
 
-          <ScrollView contentContainerStyle={{ gap: 14 }} keyboardShouldPersistTaps="handled">
+          <ScrollView
+            style={{ flexShrink: 1 }}
+            contentContainerStyle={{ gap: 14 }}
+            keyboardShouldPersistTaps="handled"
+          >
             {/* Orden de turno */}
             <Text style={s.label}>{t('mulligan.turnOrder')}</Text>
             <SegmentedControl<TurnOrder>
@@ -175,7 +194,32 @@ export function MulliganSetupSheet({
 
             {/* Key cards */}
             <Text style={s.label}>{t('mulligan.keyCards', { n: keyCount, max: MAX_KEY_CARDS })}</Text>
-            <Text style={s.hint}>{t('mulligan.keyCardsHint')}</Text>
+            {opponentCard ? (
+              <View style={s.rowWrap}>
+                <Chip
+                  label={t('mulligan.keyScopeDeck')}
+                  active={!editingMatchup}
+                  onPress={() => setKeyScope('deck')}
+                />
+                <Chip
+                  label={t('mulligan.keyScopeMatchup', { name: opponentCard.name })}
+                  active={editingMatchup}
+                  onPress={() => setKeyScope('matchup')}
+                />
+                {editingMatchup && matchupList.length > 0 ? (
+                  <Chip
+                    label={t('mulligan.keyScopeReset')}
+                    onPress={() =>
+                      opponentLeader &&
+                      clearMatchupKeyCards(deck.id, opponentLeader).then(() => setTick((n) => n + 1))
+                    }
+                  />
+                ) : null}
+              </View>
+            ) : null}
+            <Text style={s.hint}>
+              {editingMatchup ? t('mulligan.keyScopeHint') : t('mulligan.keyCardsHint')}
+            </Text>
             <View style={s.grid} onLayout={(e) => setGridW(e.nativeEvent.layout.width)}>
               {thumbW > 0 && deckCards.map((c) => (
                 <CardThumb
@@ -183,7 +227,7 @@ export function MulliganSetupSheet({
                   card={c}
                   compact
                   width={thumbW}
-                  selected={isKeyCard(deck.id, c.code)}
+                  selected={isMarked(c.code)}
                   showFooter={false}
                   onPress={() => onToggleKey(c.code)}
                 />
@@ -207,6 +251,7 @@ const s = StyleSheet.create({
     padding: spacing.lg,
     gap: 14,
     maxHeight: '90%',
+    flexShrink: 1,
   },
   handle: {
     width: 36,

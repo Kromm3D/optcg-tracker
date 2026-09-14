@@ -31,6 +31,11 @@ export interface DeckMulliganConfig {
    *  usuario: no tenemos winrates y la nota dice que el matchup se conoce por
    *  repeticiones. */
   matchups: Record<string, Matchup>;
+  /** Key cards específicas por líder rival (v2 del spec: contra control se
+   *  mulliganea por las herramientas de late game aunque se pierda curva).
+   *  Lista vacía o ausente = se usan las `keyCards` del mazo. Opcional para no
+   *  tener que migrar la clave: las configs viejas simplemente no lo traen. */
+  matchupKeyCards?: Record<string, string[]>;
   /** Último líder rival elegido, para reabrir la pantalla donde la dejaste. */
   lastOpponentLeader?: string;
   /** Último orden de turno elegido. */
@@ -131,6 +136,50 @@ export async function toggleKeyCard(deckId: string, code: string): Promise<boole
     : [...current.keyCards, code];
   await update(deckId, (c) => ({ ...c, keyCards }));
   return true;
+}
+
+/** Key cards que aplican contra ese rival: las específicas del matchup si el
+ *  usuario marcó alguna, si no las del mazo. `specific` dice cuál de las dos. */
+export function getKeyCardsFor(
+  deckId: string,
+  opponentLeader: string | null,
+): { codes: string[]; specific: boolean } {
+  const cfg = getDeckConfig(deckId);
+  const own = opponentLeader ? cfg.matchupKeyCards?.[opponentLeader] : undefined;
+  if (own && own.length > 0) return { codes: own, specific: true };
+  return { codes: cfg.keyCards, specific: false };
+}
+
+export function isMatchupKeyCard(deckId: string, opponentLeader: string, code: string): boolean {
+  return (getDeckConfig(deckId).matchupKeyCards?.[opponentLeader] ?? []).includes(code);
+}
+
+/** Igual que `toggleKeyCard` pero sobre la lista de un matchup concreto. */
+export async function toggleMatchupKeyCard(
+  deckId: string,
+  opponentLeader: string,
+  code: string,
+): Promise<boolean> {
+  const map = await read();
+  const current = map[deckId] ?? emptyConfig();
+  const list = current.matchupKeyCards?.[opponentLeader] ?? [];
+  const has = list.includes(code);
+  if (!has && list.length >= MAX_KEY_CARDS) return false;
+  const next = has ? list.filter((c) => c !== code) : [...list, code];
+  await update(deckId, (c) => ({
+    ...c,
+    matchupKeyCards: { ...(c.matchupKeyCards ?? {}), [opponentLeader]: next },
+  }));
+  return true;
+}
+
+/** Vuelve a las key cards del mazo para ese rival. */
+export async function clearMatchupKeyCards(deckId: string, opponentLeader: string): Promise<void> {
+  await update(deckId, (c) => {
+    const rest = { ...(c.matchupKeyCards ?? {}) };
+    delete rest[opponentLeader];
+    return { ...c, matchupKeyCards: rest };
+  });
 }
 
 /** Fija la lista entera de golpe (recortada al tope). */
