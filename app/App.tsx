@@ -32,6 +32,7 @@ import { DetailScreen }     from './src/screens/DetailScreen';
 import { SetsScreen }       from './src/screens/SetsScreen';
 import { SetDetailScreen }  from './src/screens/SetDetailScreen';
 import { DeckDetailScreen } from './src/screens/DeckDetailScreen';
+import { MulliganScreen }   from './src/screens/MulliganScreen';
 import { ScanScreen }            from './src/screens/ScanScreen';
 import { SettingsScreen }        from './src/screens/SettingsScreen';
 import { WishlistDetailScreen }  from './src/screens/WishlistDetailScreen';
@@ -327,6 +328,7 @@ export default function App() {
           <Stack.Screen name="Sets"       component={SetsScreen}       options={{ title: 'Sets' }} />
           <Stack.Screen name="SetDetail"  component={SetDetailScreen}  options={{ headerShown: false }} />
           <Stack.Screen name="DeckDetail" component={DeckDetailScreen} options={{ headerShown: false }} />
+          <Stack.Screen name="Mulligan"   component={MulliganScreen}   options={{ headerShown: false }} />
           <Stack.Screen name="Scan"           component={ScanScreen}           options={{ headerShown: false, presentation: 'modal' }} />
           <Stack.Screen name="Settings"       component={SettingsScreen}       options={{ headerShown: false }} />
           <Stack.Screen name="WishlistDetail" component={WishlistDetailScreen} options={{ headerShown: false }} />

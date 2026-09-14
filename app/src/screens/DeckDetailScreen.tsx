@@ -208,6 +208,14 @@ export function DeckDetailScreen({ route, navigation }: DeckDetailScreenProps) {
         </Pressable>
         <Pressable
           style={({ pressed }) => [s.iconBtn, pressed && pressedStyle]}
+          onPress={() => navigation.navigate('Mulligan', { deckId })}
+          accessibilityRole="button"
+          accessibilityLabel={t('mulligan.practice')}
+        >
+          <Icon name="sparkle" size={20} color={colors.text} />
+        </Pressable>
+        <Pressable
+          style={({ pressed }) => [s.iconBtn, pressed && pressedStyle]}
           onPress={handleExport}
           accessibilityRole="button"
           accessibilityLabel={t('deck.export')}

@@ -20,6 +20,8 @@ export type RootStackParamList = {
   FriendProfile: { userId: string; username: string };
   /** Binder de sólo lectura abierto desde un enlace compartido (`/u/:username`). */
   PublicBinder: { username: string };
+  /** Entrenador de mulligan: reparte manos de un mazo y las puntúa. */
+  Mulligan: { deckId: string };
 };
 
 export type TabParamList = {
@@ -59,6 +61,7 @@ export type ProfileScreenProps = CompositeScreenProps<
 export type DetailScreenProps = NativeStackScreenProps<RootStackParamList, 'Detail'>;
 export type SetDetailScreenProps = NativeStackScreenProps<RootStackParamList, 'SetDetail'>;
 export type DeckDetailScreenProps = NativeStackScreenProps<RootStackParamList, 'DeckDetail'>;
+export type MulliganScreenProps = NativeStackScreenProps<RootStackParamList, 'Mulligan'>;
 export type ScanScreenProps = NativeStackScreenProps<RootStackParamList, 'Scan'>;
 export type SettingsScreenProps = NativeStackScreenProps<RootStackParamList, 'Settings'>;
 export type WishlistDetailScreenProps = NativeStackScreenProps<RootStackParamList, 'WishlistDetail'>;

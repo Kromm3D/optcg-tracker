@@ -3,7 +3,18 @@
 > Persistent context across sessions. Read this at the start of every session.
 > Update it at the end of every feature. See CLAUDE.md §0 Rule 1 for the full protocol.
 
-**Last updated:** 2026-08-02 (4) (**Primera sesión de verificación en dispositivo**
+**Last updated:** 2026-09-14 (**Mulligan Trainer — UI completa** sobre la lógica pura
+ya escrita: pantalla `Mulligan` desde `DeckDetail`, hoja de setup (orden, líder rival,
+matchup, key cards), sesión y simulación de 200 manos. Typecheck verde, **verificado en
+preview web**, NO en dispositivo. Ver entrada fechada de abajo.)
+
+**Last updated (previous):** 2026-08-21 (**Dejamos de redistribuir arte de cartas** — el CDN propio ya no
+sirve imágenes de carta, solo box art/datos. La app las pide a `image_source` (sitio oficial) y
+las persiste en almacenamiento local. Typecheck verde, bundle web compila; **sin verificar aún
+en dispositivo real** (descarga/persistencia nativa de `expo-file-system`). Ver entrada fechada
+de abajo.)
+
+**Last updated (previous):** 2026-08-02 (4) (**Primera sesión de verificación en dispositivo**
 de todo el competitive-gap push: perfiles OK, metadatos de copia OK, P&L OK. Se
 encontró y arregló **B-15**, un bug que llevaba tapando el escáner desde que
 existen los modos: el frame processor se quedaba con los callbacks del primer
@@ -18,12 +29,118 @@ precio. Typecheck verde, **nada verificado en dispositivo**. Ver la entrada
 fechada de abajo.)
 
 **Last updated (older):** 2026-07-30 (**Scan action-sheet** — replaced the scanner's silent auto-add-to-collection with a post-match action sheet: view profile / add to deck / add to collection (qty stepper) / open Cardmarket price. Typecheck-green, **not yet device-verified** — device was disconnected mid-session, user asked to keep developing without testing for now. See dated entry below.)
-**Current branch:** `feature/scan-action-modes` (branched off `main`)
+**Current branch:** `feature/mulligan-trainer` (branched off `main`). El trabajo de
+imágenes locales (2026-08-21) vive ahora en su propia rama `feature/local-image-storage`
+(commit `5196e00e`, sin mergear, pendiente de verificar en dispositivo).
 **App version:** 0.1.0 (pre-release)
 
 ---
 
 ## Current uncommitted state (read before committing)
+
+### 2026-09-14 — Mulligan Trainer: UI + setup + simulación (typecheck-green, web-verified, NOT device-verified)
+
+**Qué:** la pantalla del entrenador de mulligan sobre `lib/mulligan.ts` y
+`lib/mulliganConfig.ts` (ya escritos en la sesión anterior, ver
+`docs/mulligan-trainer.md`). Plan ejecutado:
+`docs/superpowers/plans/2026-09-14-mulligan-trainer.md`.
+
+**Cambios:**
+- `lib/mulligan.ts`: nuevo `deckLeader(deck)` (mismo criterio que `DeckRow`) y
+  `expandDeck()` ahora filtra por `type === 'Leader'` en vez de `deck.leaderId`
+  (ese campo casi nunca está relleno en mazos locales → el líder se colaba en
+  la mano).
+- Nuevo `screens/MulliganScreen.tsx`: reparte 5 cartas, chips de contexto
+  (orden / líder rival / matchup), avisos (mazo <50, sin key cards, mazo
+  vacío), botones Keep / Mulligan → revela nota, veredicto (color `up`/`down`/
+  `warn`), umbral, "coincides / no coincides", desglose traducido. Mulligan →
+  "Robar mano nueva" reparte la segunda mano ya puntuada (sin decisión, regla
+  real). Tira de sesión (manos, % acuerdo, media). Botón "Simular 200 manos"
+  → histograma 0–10, % manos "keepables" por matchup, % con key card, cobertura
+  por turno (con DON!! entre paréntesis si el orden no es aleatorio).
+- Nuevo `components/MulliganSetupSheet.tsx`: bottom sheet (patrón
+  `VariantPickerSheet`) con `SegmentedControl` de orden de turno, buscador de
+  líder (`fuzzyFilter` sobre `CARD_LIST` tipo Leader, máx 20), `SegmentedControl`
+  de matchup (deshabilitado sin líder rival), grid de key cards con `CardThumb
+  selected` (toast al pasar de `MAX_KEY_CARDS`).
+- `navigation.ts` (`Mulligan: { deckId }` + `MulliganScreenProps`), `App.tsx`
+  (registro), `DeckDetailScreen.tsx` (botón `sparkle` en la cabecera),
+  `i18n/en.ts` + `es.ts` (bloque `mulligan.*`, 50 claves).
+
+**Decisiones:**
+- Ancho de carta por `onLayout` del contenedor, no por `useWindowDimensions`:
+  en web la app vive en una columna estrecha y salían 2 cartas gigantes.
+- La primera mano espera a `loadMulliganConfig()`: si no, se repartía con el
+  orden de turno / key cards por defecto en vez de los guardados. La lectura
+  inicial del módulo no notifica a los listeners, así que la pantalla fuerza un
+  tick tras cargar.
+- Un veredicto "depende" cuenta como acuerdo en la tira de sesión, en ambos
+  sentidos: es literalmente lo que significa.
+
+**Verificado en web:** flujo completo (deal → keep → nota → next hand; deal →
+mulligan → segunda mano puntuada), setup persistido tras recarga (líder Kaido,
+matchup desfavorable, 2 key cards), umbral 8.0 aplicado, simulación con números
+sanos. Mazo de prueba sembrado en `localStorage` (`optcg.decks.v2`).
+
+**Pendiente / riesgos:**
+- **No probado en dispositivo** (modal, teclado del buscador, scroll del sheet).
+- Datos: **19 cartas no-líder con `cost: null`** en el índice (todas Event, p.ej.
+  OP02-068, OP03-072, OP04-016). El scorer las trata como no jugables en la
+  curva. Habría que revisar el scraper para esos eventos.
+- Calibración: la curva cuenta un coste 1 como "cubrir" DON!! 4 (greedy por
+  turno). Con la mano 8/1/1/5/1 dio 10/10. Es lo que dice el spec, pero se nota
+  generoso — candidato a ajustar en `CURVE_WEIGHTS` / `fitCurve` tras jugar.
+- En web las imágenes de carta no cargan (`ERR_BLOCKED_BY_RESPONSE.NotSameSite`
+  del sitio oficial): es consecuencia del cambio de 2026-08-21, no de esto.
+- En el preview la barra de pestañas tapa el botón de simular en ventanas muy
+  bajas (450px); en móvil el `paddingBottom` del ScrollView lo evita. Revisar.
+
+### 2026-08-21 — Arte de carta: de CDN propio a descarga directa + persistencia local (typecheck-green, web-bundle-verified, NOT device-verified)
+
+**Por qué:** el pipeline commiteaba cada imagen de carta al repo público y la
+servía por jsDelivr — eso es redistribuir arte con copyright de Bandai desde
+infraestructura nuestra. Se decidió invertir el modelo: la app pide la imagen
+directamente al sitio oficial y la guarda en su propio almacenamiento (no
+caché de sistema, que el SO puede borrar).
+
+**Cambios:**
+- `scripts/build_card_database.py`: eliminada la Fase de descarga/commit de
+  imágenes de carta (`--images-only`, `download_all`, `collect_download_tasks`).
+  `build_hashes()` ahora descarga cada imagen a memoria (nunca a disco) para
+  calcular el hash y la descarta — el escáner offline sigue funcionando igual.
+  `resolve_image_local()` ya no busca ficheros en el repo; solo genera un
+  nombre de archivo estable (`<code><suffix>.jpg`) que ahora es puramente
+  informativo (la app deriva su propio nombre de fichero local del hash de la
+  URL, ver abajo — no depende de este campo).
+- `.github/workflows/refresh-data.yml`: quitado el paso de descarga de
+  imágenes y `images` del PR `add-paths`.
+- Nuevo `app/src/lib/localImages.ts` (`expo-file-system/legacy`,
+  `FileSystem.documentDirectory`): `getLocalUriIfExists(uri)` /
+  `ensureLocalImage(uri)`, con no-op seguro en web (`documentDirectory` es
+  `null` ahí — mismo patrón de degradación que `lib/ocr.ts`).
+- `app/src/lib/images.ts` `resolveImageUris()`: ya no construye URL de CDN,
+  devuelve siempre `image_source`. `imageUrl()` se conserva (solo para box
+  art, `lib/setBoxArt.ts`, que sigue en el CDN — fuera de alcance de este
+  cambio).
+- `components/CachedImage.tsx`: comprueba almacenamiento local primero: si
+  existe lo usa, si no muestra la red YA (no bloquea) y descarga en
+  background para la próxima vez. `fallbackUri` se conserva en el tipo por
+  compatibilidad con los ~18 sitios que lo pasaban, pero ya no se usa (no hay
+  CDN con el que hacer fallback).
+- `lib/imagePrefetch.ts` ("pack de imágenes offline" en Ajustes): ahora
+  descarga al almacenamiento local persistente en vez de solo precalentar el
+  caché de disco de `expo-image`.
+
+**Verificado:** `npm run typecheck` limpio; el bundle de `expo start --web`
+compila sin errores (`index.bundle?platform=web` HTTP 200). **No verificado
+en dispositivo real**: la descarga/persistencia de `expo-file-system` nativa
+(Android/iOS) no se ha probado tras un reinicio de la app — es la próxima
+verificación pendiente antes de dar esto por cerrado (mismo patrón que el
+resto de features "device-unverified" de este diario).
+
+**Riesgo aceptado a propósito:** el sitio oficial podría limitar peticiones
+directas desde muchos móviles a la vez (antes solo pegaba nuestro scraper).
+Sin mitigación adicional todavía — revisar si se observan fallos en producción.
 
 ### 2026-08-02 (6) — El workflow corrió por primera vez: 2 fallos reales, ambos arreglados (CI-VERIFIED)
 
@@ -1983,16 +2100,28 @@ yet — worth a pass through the Sets browser once art is live on the CDN
 
 ### Data Pipeline
 - `scripts/build_card_database.py` — scrapes en.onepiece-cardgame.com, generates `data/index.json`
-  + downloads card images to `images/<SET>/`. Run with `--index-only` for metadata only.
-- `scripts/compress_images.py` — compresses `images/` to `.jpg`.
+  (metadata only, incl. `image_source`) + `data/hashes.json` (perceptual hashes, downloaded to
+  memory only — never written to disk/repo, see "Image Delivery" below). 2 phases now:
+  `--index-only` (metadata) and `--hashes-only [--only-missing]` (hashing). No more `--images-only`
+  — card art is never downloaded/committed by this script.
+- `scripts/compress_images.py` — legacy, only relevant to the old committed-images pipeline.
 - `src/data/loadIndex.ts` — loads the JSON index; exports `CARDS` (Record), `CARD_LIST` (sorted
   array), `INDEX_META`. Uses `metro.config.js` watchFolders trick to reach `../data`.
 
-### Image Delivery
-- **CDN strategy** (`src/config.ts`, `lib/images.ts`, `components/CachedImage.tsx`) — primary:
-  jsDelivr CDN pointing at `GITHUB_USER/GITHUB_REPO@GITHUB_BRANCH`; automatic fallback to
-  `image_source` (official site) on 403/404. Controlled by `CDN_AVAILABLE` flag.
-- `CachedImage` component wraps `expo-image` and handles both CDN URI + fallback URI.
+### Image Delivery (rewritten 2026-08-21 — see diary entry)
+- **Card art**: no longer hosted/redistributed by us (copyright risk — we'd be redistributing
+  Bandai's art from our own CDN). The app fetches each variant's `image_source` (official site)
+  directly, on demand, and persists it to `FileSystem.documentDirectory` (`lib/localImages.ts`,
+  `expo-file-system/legacy`) so the OS can't evict it like it could the old `expo-image` disk
+  cache. `CachedImage` (`components/CachedImage.tsx`) checks local storage first, falls back to
+  network + background-persists for next time. No-ops gracefully on web (`documentDirectory` is
+  `null` there — same graceful-degradation contract as `lib/ocr.ts`).
+- **Box art** (set covers, not per-card art) and **data** (`index.json`/`meta.json`/`hashes.json`,
+  text — no copyright) still come from the jsDelivr CDN (`src/config.ts` `IMAGE_BASE_URL`,
+  `lib/images.ts` `imageUrl()`, `lib/setBoxArt.ts`) — out of scope for this change, same risk
+  profile flagged for later if it ever matters.
+- "Offline image pack" (Settings) now downloads to the same local store instead of just warming
+  `expo-image`'s disk cache (`lib/imagePrefetch.ts`).
 
 ### Collection Management
 - `lib/collection.ts` — AsyncStorage key `optcg.collection.v1`. Variant-keyed map
@@ -2026,6 +2155,10 @@ yet — worth a pass through the Sets browser once art is live on the CDN
   via `AddCardsModal`. "Add missing to wishlist" flow → `WishlistPickerModal`.
 - `lib/optcgsim.ts` — parses OPTCGSim export format (`NxCODE` tokens) into `{ code, qty }[]`.
   Import from DecksScreen to pre-populate a new deck.
+- **Mulligan Trainer** (2026-09-14, web-verified) — `MulliganScreen` desde el botón `sparkle`
+  de `DeckDetail`. Lógica pura en `lib/mulligan.ts` (`drawHand`/`scoreHand`/`simulate`, pesos
+  exportados), config por mazo en `lib/mulliganConfig.ts` (`optcg.mulligan.v1`, sin sync),
+  setup en `MulliganSetupSheet`. Framework de las notas del Vault; ver `docs/mulligan-trainer.md`.
 
 ### Card Scanner — REMOVED, rebuilding as cloud-AI (2026-06-06)
 The entire on-device scanner was **removed** this session. The old pipeline
