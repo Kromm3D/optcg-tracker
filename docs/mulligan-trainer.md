@@ -25,7 +25,7 @@ Cuatro factores, todos presentes en ambas notas:
 | **Curva** | ¿Puedo gastar todo el DON!! en los primeros turnos? | Yendo primero: 1,3,5,7,9,10. Yendo segundo: 2,4,6,8,10. |
 | **Key cards** | ¿Tengo las 2–4 cartas que ganan *este* matchup? | Marcadas por el usuario, por mazo (y opcionalmente por matchup). |
 | **Counter** | ¿Puedo defender la vida temprana? | `card.counter` (1000/2000/null) sumado en mano. |
-| **Mulligan sets** | Cartas que sólo valen si tienes su pareja (ramp + bicho gordo). | Pares definidos por el usuario. **v2**, no en la primera entrega. |
+| **Mulligan sets** | Cartas que sólo valen si tienes su pareja (ramp + bicho gordo). | Pares definidos por el usuario. ✅ v2 (2026-09-14): huérfana = fuera de la curva y −0.5 (tope −1.0). |
 
 Y dos moduladores clave:
 

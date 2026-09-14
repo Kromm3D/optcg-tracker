@@ -563,4 +563,12 @@ export const es: Record<TKey, string> = {
   'mulligan.keyScopeHint': 'Lista específica de este matchup. Vacía = valen las del mazo.',
   'mulligan.keyScopeReset': 'Usar las del mazo',
   'mulligan.keyCardsVs': 'Key cards contra {name}',
+  'mulligan.bd.setOrphan': 'Cartas de set huérfanas (sin su pareja): {cards}',
+  'mulligan.sets': 'Mulligan sets ({n}/{max})',
+  'mulligan.setsHint': 'Pares que sólo valen juntos (ramp + bicho gordo). Sola, la carta está muerta: sale de la curva y resta.',
+  'mulligan.setNew': 'Nuevo set',
+  'mulligan.setPickFirst': 'Toca la primera carta del par.',
+  'mulligan.setPickSecond': 'Ahora toca su pareja.',
+  'mulligan.setRejected': 'Ese par ya existe, o has llegado al tope de {max}.',
+  'mulligan.setRemove': 'Quitar set',
 };

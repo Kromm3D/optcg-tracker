@@ -562,6 +562,14 @@ export const en = {
   'mulligan.keyScopeHint': 'Matchup-specific list. Empty = deck default applies.',
   'mulligan.keyScopeReset': 'Use deck default',
   'mulligan.keyCardsVs': 'Key cards vs {name}',
+  'mulligan.bd.setOrphan': 'Orphaned set cards (partner missing): {cards}',
+  'mulligan.sets': 'Mulligan sets ({n}/{max})',
+  'mulligan.setsHint': 'Pairs that only work together (ramp + big body). Alone, a card is dead: it leaves the curve and costs points.',
+  'mulligan.setNew': 'New set',
+  'mulligan.setPickFirst': 'Tap the first card of the pair.',
+  'mulligan.setPickSecond': 'Now tap its partner.',
+  'mulligan.setRejected': 'That pair already exists, or you hit the limit of {max}.',
+  'mulligan.setRemove': 'Remove set',
 };
 
 export type TKey = keyof typeof en;

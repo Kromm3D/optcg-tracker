@@ -38,6 +38,26 @@ imágenes locales (2026-08-21) vive ahora en su propia rama `feature/local-image
 
 ## Current uncommitted state (read before committing)
 
+### 2026-09-14 (3) — Mulligan v2: mulligan sets (typecheck-green, web-verified, NOT device-verified)
+
+Último punto v2 del spec (§2): pares que sólo valen juntos (ramp + bicho gordo).
+- `lib/mulligan.ts`: tipo `MulliganSet = [string, string]`, `ScoreOptions.sets?`,
+  `findOrphans(hand, sets)` (huérfana = carta de un set sin su pareja en mano;
+  si está en varios sets, huérfana sólo si le falta la pareja en todos).
+  `fitCurve` acepta un set de códigos excluidos: las huérfanas no cuentan para
+  la curva. Nueva línea de desglose `setOrphan` con `SET_ORPHAN = { penalty: -0.5,
+  cap: -1.0 }`. `MAX_SETS = 4`. `simulate()` acepta `sets`.
+- `lib/mulliganConfig.ts`: campo opcional `sets?: MulliganSet[]` (sin bump de
+  clave), `getSets` / `addSet` (rechaza duplicados —en cualquier orden—, misma
+  carta dos veces y tope) / `removeSet`.
+- `MulliganSetupSheet`: sección "Mulligan sets (n/4)" con filas "A + B" y ×
+  para quitar; chip "Nuevo set" activa el modo de elección sobre el grid de
+  cartas (1er toque = primera carta, 2º = pareja; el hint lo guía en acento).
+- `MulliganScreen`: pasa `sets` a `scoreHand`/`simulate`; traduce `setOrphan`.
+- i18n: 9 claves `mulligan.set*` / `mulligan.bd.setOrphan`.
+Verificado en web (viewport móvil): set "Mihawk + Killer" creado, mano con
+Mihawk solo → línea −0.5 "huérfana", nota (4+0+2−0.5)/9·10 = 6.1.
+
 ### 2026-09-14 (2) — Mulligan v2: key cards por matchup (typecheck-green, web-verified, NOT device-verified)
 
 Idea "v2" del spec (§4): contra control mulliganeas por late game aunque

@@ -12,7 +12,8 @@
 // dominio que el servidor no conoce.
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { Matchup, TurnOrder } from './mulligan';
+import type { Matchup, MulliganSet, TurnOrder } from './mulligan';
+import { MAX_SETS } from './mulligan';
 
 const STORAGE_KEY = 'optcg.mulligan.v1';
 
@@ -36,6 +37,8 @@ export interface DeckMulliganConfig {
    *  Lista vacía o ausente = se usan las `keyCards` del mazo. Opcional para no
    *  tener que migrar la clave: las configs viejas simplemente no lo traen. */
   matchupKeyCards?: Record<string, string[]>;
+  /** Mulligan sets (pares que sólo valen juntos). Opcional, mismo motivo. */
+  sets?: MulliganSet[];
   /** Último líder rival elegido, para reabrir la pantalla donde la dejaste. */
   lastOpponentLeader?: string;
   /** Último orden de turno elegido. */
@@ -180,6 +183,33 @@ export async function clearMatchupKeyCards(deckId: string, opponentLeader: strin
     delete rest[opponentLeader];
     return { ...c, matchupKeyCards: rest };
   });
+}
+
+// ---------------------------------------------------------------------------
+// Mulligan sets
+// ---------------------------------------------------------------------------
+
+export function getSets(deckId: string): MulliganSet[] {
+  return getDeckConfig(deckId).sets ?? [];
+}
+
+function sameSet(x: MulliganSet, y: MulliganSet): boolean {
+  return (x[0] === y[0] && x[1] === y[1]) || (x[0] === y[1] && x[1] === y[0]);
+}
+
+/** Añade un par. `false` si ya existe, es la misma carta dos veces o se llegó
+ *  al tope — la UI lo explica. */
+export async function addSet(deckId: string, set: MulliganSet): Promise<boolean> {
+  if (set[0] === set[1]) return false;
+  const map = await read();
+  const current = (map[deckId] ?? emptyConfig()).sets ?? [];
+  if (current.length >= MAX_SETS || current.some((s) => sameSet(s, set))) return false;
+  await update(deckId, (c) => ({ ...c, sets: [...(c.sets ?? []), set] }));
+  return true;
+}
+
+export async function removeSet(deckId: string, set: MulliganSet): Promise<void> {
+  await update(deckId, (c) => ({ ...c, sets: (c.sets ?? []).filter((s) => !sameSet(s, set)) }));
 }
 
 /** Fija la lista entera de golpe (recortada al tope). */

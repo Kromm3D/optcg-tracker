@@ -48,6 +48,7 @@ import {
   getDeckConfig,
   getKeyCardsFor,
   getMatchup,
+  getSets,
   loadMulliganConfig,
   setLastSetup,
   subscribe as subConfig,
@@ -99,6 +100,10 @@ function breakdownText(t: ReturnType<typeof useT>, line: BreakdownLine): string 
       return t('mulligan.bd.floodHigh', { n: d.count });
     case 'floodLow':
       return t('mulligan.bd.floodLow', { n: d.count });
+    case 'setOrphan':
+      return t('mulligan.bd.setOrphan', {
+        cards: d.orphans.map((c) => CARDS[c]?.name ?? c).join(', '),
+      });
   }
 }
 
@@ -169,6 +174,7 @@ export function MulliganScreen({ route, navigation }: MulliganScreenProps) {
 
   const keySet = useMemo(() => getKeyCardsFor(deckId, opponent), [deckId, opponent, configTick]);
   const keyCards = keySet.codes;
+  const sets = useMemo(() => getSets(deckId), [deckId, configTick]);
   const matchup = getMatchup(deckId, opponent);
 
   const total = deck ? deckTotal(deck) : 0;
@@ -189,13 +195,13 @@ export function MulliganScreen({ route, navigation }: MulliganScreenProps) {
       setResult(null);
       if (second) {
         // La segunda mano no se decide: se muestra puntuada.
-        setResult(scoreHand(h, { goingFirst: first, keyCards, matchup }));
+        setResult(scoreHand(h, { goingFirst: first, keyCards, matchup, sets }));
         setPhase('mulliganed');
       } else {
         setPhase('deciding');
       }
     },
-    [deck, canDeal, goingFirst, turnOrder, keyCards, matchup],
+    [deck, canDeal, goingFirst, turnOrder, keyCards, matchup, sets],
   );
 
   // Primera mano en cuanto hay mazo Y config (si no, se repartiría con el
@@ -205,7 +211,7 @@ export function MulliganScreen({ route, navigation }: MulliganScreenProps) {
   }, [deck, configReady, canDeal, hand.length, deal]);
 
   const decide = (kept: boolean) => {
-    const score = scoreHand(hand, { goingFirst, keyCards, matchup });
+    const score = scoreHand(hand, { goingFirst, keyCards, matchup, sets });
     setUserKept(kept);
     setResult(score);
     setPhase('revealed');
@@ -217,7 +223,7 @@ export function MulliganScreen({ route, navigation }: MulliganScreenProps) {
     setSimulating(true);
     // Cede un frame para que el botón pinte el estado "simulando".
     setTimeout(() => {
-      setSim(simulate(deck, { turnOrder, keyCards }, DEFAULT_SIMULATION_HANDS));
+      setSim(simulate(deck, { turnOrder, keyCards, sets }, DEFAULT_SIMULATION_HANDS));
       setSimulating(false);
     }, 0);
   };

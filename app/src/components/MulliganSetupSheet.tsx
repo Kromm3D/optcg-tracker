@@ -27,9 +27,14 @@ import { CARDS, CARD_LIST } from '../data/loadIndex';
 import { fuzzyFilter } from '../lib/filters';
 import { resolveImageUris } from '../lib/images';
 import type { Deck } from '../lib/decks';
-import type { Matchup, TurnOrder } from '../lib/mulligan';
+import type { Matchup, MulliganSet, TurnOrder } from '../lib/mulligan';
+import { MAX_SETS } from '../lib/mulligan';
+import { Icon } from './Icon';
 import {
+  addSet,
   clearMatchupKeyCards,
+  getSets,
+  removeSet,
   getDeckConfig,
   getMatchup,
   isKeyCard,
@@ -69,6 +74,9 @@ export function MulliganSetupSheet({
   const [gridW, setGridW] = useState(0);
   // Qué lista de key cards se edita: la del mazo o la del matchup actual.
   const [keyScope, setKeyScope] = useState<'deck' | 'matchup'>('deck');
+  // Constructor de mulligan sets: null = no estamos eligiendo; '' = esperando
+  // la primera carta; código = primera elegida, esperando la pareja.
+  const [pendingSet, setPendingSet] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   // Fuerza re-render tras toggles de key card (el módulo notifica por subscribe,
   // pero la hoja lee de forma síncrona y quiere reflejarlo al instante).
@@ -96,7 +104,24 @@ export function MulliganSetupSheet({
       : isKeyCard(deck.id, code);
   const thumbW = gridW ? Math.floor((gridW - 8 * (KEY_COLUMNS - 1)) / KEY_COLUMNS) : 0;
 
+  const sets = getSets(deck.id);
+  const cardName = (code: string) => CARDS[code]?.name ?? code;
+
+  const onPickForSet = async (code: string) => {
+    if (pendingSet === '') {
+      setPendingSet(code);
+      return;
+    }
+    if (pendingSet && pendingSet !== code) {
+      const ok = await addSet(deck.id, [pendingSet, code]);
+      if (!ok) toast({ message: t('mulligan.setRejected', { max: MAX_SETS }) });
+      setPendingSet(null);
+      setTick((n) => n + 1);
+    }
+  };
+
   const onToggleKey = async (code: string) => {
+    if (pendingSet !== null) return onPickForSet(code);
     const ok =
       editingMatchup && opponentLeader
         ? await toggleMatchupKeyCard(deck.id, opponentLeader, code)
@@ -217,8 +242,14 @@ export function MulliganSetupSheet({
                 ) : null}
               </View>
             ) : null}
-            <Text style={s.hint}>
-              {editingMatchup ? t('mulligan.keyScopeHint') : t('mulligan.keyCardsHint')}
+            <Text style={[s.hint, pendingSet !== null && { color: colors.accent }]}>
+              {pendingSet === null
+                ? editingMatchup
+                  ? t('mulligan.keyScopeHint')
+                  : t('mulligan.keyCardsHint')
+                : pendingSet === ''
+                  ? t('mulligan.setPickFirst')
+                  : t('mulligan.setPickSecond')}
             </Text>
             <View style={s.grid} onLayout={(e) => setGridW(e.nativeEvent.layout.width)}>
               {thumbW > 0 && deckCards.map((c) => (
@@ -227,12 +258,40 @@ export function MulliganSetupSheet({
                   card={c}
                   compact
                   width={thumbW}
-                  selected={isMarked(c.code)}
+                  selected={pendingSet ? pendingSet === c.code : isMarked(c.code)}
                   showFooter={false}
                   onPress={() => onToggleKey(c.code)}
                 />
               ))}
             </View>
+
+            {/* Mulligan sets */}
+            <Text style={s.label}>{t('mulligan.sets', { n: sets.length, max: MAX_SETS })}</Text>
+            <Text style={s.hint}>{t('mulligan.setsHint')}</Text>
+            {sets.map((set: MulliganSet) => (
+              <View key={set.join('+')} style={s.setRow}>
+                <Text style={s.setText} numberOfLines={1}>
+                  {cardName(set[0])} + {cardName(set[1])}
+                </Text>
+                <Pressable
+                  onPress={() => removeSet(deck.id, set).then(() => setTick((n) => n + 1))}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('mulligan.setRemove')}
+                  style={({ pressed }) => [pressed && pressedStyle]}
+                >
+                  <Icon name="close" size={18} color={colors.textMut} />
+                </Pressable>
+              </View>
+            ))}
+            {sets.length < MAX_SETS ? (
+              <View style={s.rowWrap}>
+                <Chip
+                  label={t('mulligan.setNew')}
+                  active={pendingSet !== null}
+                  onPress={() => setPendingSet(pendingSet === null ? '' : null)}
+                />
+              </View>
+            ) : null}
           </ScrollView>
         </Pressable>
       </Pressable>
@@ -281,4 +340,14 @@ const s = StyleSheet.create({
   leaderName: { fontSize: 14, fontFamily: fonts.uiSemi, color: colors.text },
   leaderMeta: { fontSize: 12, fontFamily: fonts.ui, color: colors.textMut },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  setRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: colors.surface2,
+    borderRadius: radii.md,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  setText: { flex: 1, fontSize: 13, fontFamily: fonts.uiSemi, color: colors.text },
 });

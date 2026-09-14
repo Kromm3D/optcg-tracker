@@ -33,7 +33,13 @@ export type BreakdownKind =
   | 'keyCards'
   | 'counter'
   | 'floodHigh'
-  | 'floodLow';
+  | 'floodLow'
+  | 'setOrphan';
+
+/** Mulligan set: dos cartas que sólo valen juntas (ramp + bicho gordo, buscador
+ *  + objetivo). Sin su pareja en mano, la carta es "huérfana": no cuenta para
+ *  la curva y penaliza. Las define el usuario por mazo. */
+export type MulliganSet = [string, string];
 
 /** Un turno de la curva y si la mano lo cubre. */
 export interface CurveTurn {
@@ -50,7 +56,8 @@ export type BreakdownDetail =
   | { kind: 'keyCards'; found: string[]; total: number }
   | { kind: 'counter'; totalCounter: number }
   | { kind: 'floodHigh'; count: number }
-  | { kind: 'floodLow'; count: number };
+  | { kind: 'floodLow'; count: number }
+  | { kind: 'setOrphan'; orphans: string[] };
 
 export interface BreakdownLine {
   kind: BreakdownKind;
@@ -76,6 +83,8 @@ export interface HandScore {
 }
 
 export interface ScoreOptions {
+  /** Pares de cartas que sólo valen juntas. Opcional: sin sets no hay regla. */
+  sets?: MulliganSet[];
   /** Resuelto ya a booleano — 'random' se decide al repartir, no al puntuar. */
   goingFirst: boolean;
   /** Códigos base de las cartas que el usuario marcó como clave en este mazo. */
@@ -117,6 +126,13 @@ export const FLOOD_HIGH = { cost: 6, count: 3, penalty: -1.0 } as const;
 
 /** Flood inverso: mano sin nada por encima de este coste → penalización. */
 export const FLOOD_LOW = { maxCost: 3, penalty: -0.5 } as const;
+
+/** Penalización por carta huérfana de un mulligan set (tope total). */
+export const SET_ORPHAN = { penalty: -0.5, cap: -1.0 } as const;
+
+/** Máximo de mulligan sets por mazo. Como con las key cards, es el framework:
+ *  si todo es un set, la regla deja de medir. */
+export const MAX_SETS = 4;
 
 /** Nota mínima para quedarse la mano, según el matchup.
  *
@@ -223,14 +239,18 @@ function counterOf(code: string): number {
  *  usado ya. No es el óptimo teórico, pero es exactamente lo que describe la
  *  nota — "usa el máximo DON!! posible cada turno" — y es explicable, que
  *  importa más que ser óptimo. */
-export function fitCurve(hand: string[], goingFirst: boolean): CurveTurn[] {
+export function fitCurve(
+  hand: string[],
+  goingFirst: boolean,
+  excluded: ReadonlySet<string> = new Set(),
+): CurveTurn[] {
   const curve = curveFor(goingFirst).slice(0, CURVE_TURNS_SCORED);
   const used = new Set<number>();
   return curve.map((don) => {
     let bestIdx = -1;
     let bestCost = -1;
     hand.forEach((code, i) => {
-      if (used.has(i)) return;
+      if (used.has(i) || excluded.has(code)) return;
       const cost = costOf(code);
       if (cost === null || cost > don) return;
       if (cost > bestCost) {
@@ -244,6 +264,22 @@ export function fitCurve(hand: string[], goingFirst: boolean): CurveTurn[] {
   });
 }
 
+/** Cartas de la mano que pertenecen a un set y no tienen a su pareja en mano.
+ *  Una carta que aparece en varios sets sólo es huérfana si le falta la pareja
+ *  en TODOS ellos. */
+export function findOrphans(hand: string[], sets: MulliganSet[] | undefined): string[] {
+  if (!sets || sets.length === 0) return [];
+  const inHand = new Set(hand);
+  const orphan = new Set<string>();
+  for (const code of inHand) {
+    const mine = sets.filter(([a, b]) => a === code || b === code);
+    if (mine.length === 0) continue;
+    const paired = mine.some(([a, b]) => inHand.has(a === code ? b : a));
+    if (!paired) orphan.add(code);
+  }
+  return hand.filter((c) => orphan.has(c));
+}
+
 function clamp(n: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, n));
 }
@@ -252,8 +288,11 @@ function clamp(n: number, lo: number, hi: number): number {
 export function scoreHand(hand: string[], opts: ScoreOptions): HandScore {
   const breakdown: BreakdownLine[] = [];
 
+  // --- Mulligan sets: huérfanas fuera de la curva ------------------------
+  const orphans = findOrphans(hand, opts.sets);
+
   // --- Curva (0–4) -------------------------------------------------------
-  const turns = fitCurve(hand, opts.goingFirst);
+  const turns = fitCurve(hand, opts.goingFirst, new Set(orphans));
   const curvePoints = turns.reduce(
     (sum, turn, i) => sum + (turn.playedCode ? CURVE_WEIGHTS[i] : 0),
     0,
@@ -314,6 +353,15 @@ export function scoreHand(hand: string[], opts: ScoreOptions): HandScore {
     });
   }
 
+  if (orphans.length > 0) {
+    breakdown.push({
+      kind: 'setOrphan',
+      points: Math.max(SET_ORPHAN.cap, SET_ORPHAN.penalty * orphans.length),
+      max: 0,
+      detail: { kind: 'setOrphan', orphans },
+    });
+  }
+
   // --- Total -------------------------------------------------------------
   // Se normaliza sobre el máximo realmente evaluado: así, cuando no hay key
   // cards, el peso de los factores restantes se reparte solo y la nota sigue
@@ -368,7 +416,7 @@ export const DEFAULT_SIMULATION_HANDS = 200;
  *  quieres para una media realista. */
 export function simulate(
   deck: Deck,
-  opts: { turnOrder: TurnOrder; keyCards: string[] },
+  opts: { turnOrder: TurnOrder; keyCards: string[]; sets?: MulliganSet[] },
   hands: number = DEFAULT_SIMULATION_HANDS,
   rng: () => number = Math.random,
 ): SimulationResult {
@@ -386,7 +434,12 @@ export function simulate(
 
     // El matchup no cambia la nota, sólo el umbral, así que se puntúa una vez
     // y se compara contra los tres umbrales.
-    const result = scoreHand(hand, { goingFirst, keyCards: opts.keyCards, matchup: 'even' });
+    const result = scoreHand(hand, {
+      goingFirst,
+      keyCards: opts.keyCards,
+      matchup: 'even',
+      sets: opts.sets,
+    });
     scoreSum += result.score;
     histogram[Math.min(10, Math.floor(result.score))] += 1;
     (Object.keys(keeps) as Matchup[]).forEach((m) => {
