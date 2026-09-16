@@ -18,6 +18,7 @@ const ROOT_NAME = 'cards';
 const SUPPORTED = Platform.OS !== 'web';
 
 let ready = false;
+let initPromise: Promise<void> | null = null;
 let present = new Set<string>();
 const listeners = new Set<() => void>();
 
@@ -44,32 +45,44 @@ function fileFor(rel: string): File {
   return new File(new Directory(rootDir(), set), name);
 }
 
+/** true si `rel` tiene forma '<SET>/<fichero>' (ambas partes no vacías). */
+function isValidRel(rel: string): boolean {
+  const parts = rel.split('/');
+  return parts.length === 2 && !!parts[0] && !!parts[1];
+}
+
 /**
- * Recorre cards/<SET>/ una sola vez y llena `present`. Idempotente: la
- * segunda llamada no hace nada. Nunca lanza — en web o ante cualquier error
- * deja el store vacío y la app sigue con el CDN.
+ * Recorre cards/<SET>/ una sola vez y llena `present`. Idempotente y
+ * re-entrante: llamadas concurrentes comparten la misma promesa en curso, y
+ * tras completarse, llamadas posteriores devuelven inmediatamente. Nunca
+ * lanza — en web o ante cualquier error deja el store vacío y la app sigue
+ * con el CDN.
  */
 export async function initImageStore(): Promise<void> {
   if (ready) return;
-  if (SUPPORTED) {
-    try {
-      const root = rootDir();
-      if (root.exists) {
-        const next = new Set<string>();
-        for (const entry of root.list()) {
-          if (!(entry instanceof Directory)) continue;
-          for (const f of entry.list()) {
-            if (f instanceof File) next.add(`${entry.name}/${f.name}`);
+  if (initPromise) return initPromise;
+  initPromise = (async () => {
+    if (SUPPORTED) {
+      try {
+        const root = rootDir();
+        if (root.exists) {
+          const next = new Set<string>();
+          for (const entry of root.list()) {
+            if (!(entry instanceof Directory)) continue;
+            for (const f of entry.list()) {
+              if (f instanceof File) next.add(`${entry.name}/${f.name}`);
+            }
           }
+          present = next;
         }
-        present = next;
+      } catch (e) {
+        console.warn('[imageStore] init failed', e);
       }
-    } catch (e) {
-      console.warn('[imageStore] init failed', e);
     }
-  }
-  ready = true;
-  emit();
+    ready = true;
+    emit();
+  })();
+  return initPromise;
 }
 
 export function isImageStoreReady(): boolean {
@@ -77,13 +90,20 @@ export function isImageStoreReady(): boolean {
 }
 
 export function hasLocalImage(imageLocal: string): boolean {
-  return SUPPORTED && !!imageLocal && present.has(toRelPath(imageLocal));
+  if (!SUPPORTED || !imageLocal) return false;
+  const rel = toRelPath(imageLocal);
+  return isValidRel(rel) && present.has(rel);
 }
 
 /** URI file:// del fichero guardado, o '' si no está en disco (o estamos en web). */
 export function localImageUri(imageLocal: string): string {
   if (!hasLocalImage(imageLocal)) return '';
-  return fileFor(toRelPath(imageLocal)).uri;
+  try {
+    return fileFor(toRelPath(imageLocal)).uri;
+  } catch (e) {
+    console.warn('[imageStore] localImageUri failed', imageLocal, e);
+    return '';
+  }
 }
 
 export function localImageCount(): number {
