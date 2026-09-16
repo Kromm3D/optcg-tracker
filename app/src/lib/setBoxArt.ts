@@ -5,6 +5,7 @@
 // resto cae a un fallback temático (ver components/SetBanner.tsx).
 
 import { imageUrl } from './images';
+import { localImageUri } from './imageStore';
 
 type BoxArtManifest = { sets: string[]; versions?: Record<string, number> };
 
@@ -29,5 +30,6 @@ export function boxArtUrl(setCode: string): string {
   if (!hasBoxArt(setCode)) return '';
   const version = manifest.versions?.[setCode];
   const file = version ? `${setCode}.${version}.webp` : `${setCode}.webp`;
-  return imageUrl(`images/boxart/${file}`);
+  const path = `images/boxart/${file}`;
+  return localImageUri(path) || imageUrl(path);
 }

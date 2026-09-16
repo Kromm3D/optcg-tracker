@@ -4,6 +4,7 @@
 
 import { IMAGE_BASE_URL, CDN_AVAILABLE } from '../config';
 import type { Variant } from '../types';
+import { localImageUri } from './imageStore';
 
 /**
  * Devuelve la URL del CDN para una ruta local.
@@ -22,18 +23,21 @@ export function imageUrl(imageLocal: string): string {
 /**
  * Returns { uri, fallback? } ready to pass to <CachedImage>.
  *
- * CDN available  → uri = jsDelivr URL (fichero .webp comprimido del repo),
- *                  fallback = image_source (sitio oficial) por si jsDelivr 403/404.
- * CDN blocked    → uri = image_source, no fallback (sitio oficial directo).
+ * Local (pack descargado) → uri = file://…, fallback = CDN.
+ * CDN available          → uri = jsDelivr URL (.webp comprimido del repo),
+ *                          fallback = image_source (sitio oficial) por si 403/404.
+ * CDN blocked            → uri = image_source, no fallback.
  *
- * Cargar primero el .webp del repo vía CDN evita los PNG pesados del sitio
- * oficial y los fallos de hotlink que hacían que algunas cartas no se vieran.
+ * El fichero local se busca en un Set en memoria (lib/imageStore.ts), así que
+ * esta función sigue siendo síncrona y barata para FlatList.
  */
 export function resolveImageUris(v: Pick<Variant, 'image_local' | 'image_source'>): {
   uri: string;
   fallback?: string;
 } {
   const cdn = imageUrl(v.image_local);
+  const local = localImageUri(v.image_local);
+  if (local) return { uri: local, fallback: cdn || v.image_source || undefined };
   if (cdn) return { uri: cdn, fallback: v.image_source || undefined };
   return { uri: v.image_source };
 }

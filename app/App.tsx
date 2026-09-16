@@ -38,6 +38,7 @@ import { SettingsScreen }        from './src/screens/SettingsScreen';
 import { WishlistDetailScreen }  from './src/screens/WishlistDetailScreen';
 import { AccountScreen }         from './src/screens/AccountScreen';
 import { FriendsScreen }         from './src/screens/FriendsScreen';
+import { initImageStore } from './src/lib/imageStore';
 import { FriendProfileScreen }   from './src/screens/FriendProfileScreen';
 import { PublicBinderScreen }    from './src/screens/PublicBinderScreen';
 import { ProfileOnboardingScreen } from './src/screens/ProfileOnboardingScreen';
@@ -267,6 +268,7 @@ export default function App() {
 
   useEffect(() => {
     if (fontsLoaded) {
+      void initImageStore();
       checkForUpdate();
       void initPriceHistory();
     }
