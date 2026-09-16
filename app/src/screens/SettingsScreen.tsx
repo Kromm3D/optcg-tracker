@@ -78,7 +78,7 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
 
   async function startDownload() {
     cancelRef.current = { cancelled: false };
-    setDlProgress({ done: 0, total: 0 });
+    setDlProgress({ done: 0, total: 0, failed: 0 });
     await setImagesDownloaded(false);
     const completed = await prefetchAllImages(
       (p) => setDlProgress(p),
