@@ -406,13 +406,19 @@ export const en = {
 
   // Offline images
   'offline.title': 'Offline card images',
-  'offline.desc': 'Download all card art for offline use (~400 MB). Recommended on Wi-Fi.',
+  'offline.desc': 'Download all card art to this device (~320 MB) so the app works with no connection. Recommended on Wi-Fi. Images are not included in the app and are stored only on your device.',
   'offline.download': 'Download all',
-  'offline.redownload': 'Re-download',
+  'offline.resume': 'Resume download',
+  'offline.redownload': 'Check for missing images',
   'offline.cancel': 'Cancel download',
   'offline.progress': '{done} / {total} images',
+  'offline.failed': '{failed} could not be downloaded — try again later.',
   'offline.done': 'Downloaded',
-  'offline.doneDesc': 'All card art is available offline.',
+  'offline.doneDesc': 'All card art is available offline ({count} images).',
+  'offline.delete': 'Delete downloaded images',
+  'offline.banner.title': 'Get card images for offline use',
+  'offline.banner.body': '~320 MB one-time download. Best on Wi-Fi.',
+  'offline.banner.cta': 'Download',
 
   // Generic
   'common.cancel': 'Cancel',

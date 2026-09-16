@@ -47,9 +47,12 @@ const FEATURE_ROWS: Array<{ key: FeatureKey; label: TKey }> = [
 ];
 import {
   prefetchAllImages,
+  countMissingImages,
+  deleteImagePack,
   type PrefetchCancel,
   type PrefetchProgress,
 } from '../lib/imagePrefetch';
+import { localImageCount, subscribe as subImageStore } from '../lib/imageStore';
 
 export function SettingsScreen({ navigation }: SettingsScreenProps) {
   const t = useT();
@@ -75,22 +78,37 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
   const [dlProgress, setDlProgress] = useState<PrefetchProgress | null>(null);
   const cancelRef = useRef<PrefetchCancel>({ cancelled: false });
   const downloading = dlProgress !== null;
+  const [lastFailed, setLastFailed] = useState(0);
+  const [, forceStoreTick] = useState(0);
+  useEffect(() => subImageStore(() => forceStoreTick((n) => n + 1)), []);
 
   async function startDownload() {
     cancelRef.current = { cancelled: false };
+    setLastFailed(0);
     setDlProgress({ done: 0, total: 0, failed: 0 });
     await setImagesDownloaded(false);
+    // Objeto mutable en vez de `let`: el estado de React sería un closure
+    // viejo aquí, y TS estrecha una `let` reasignada solo dentro del
+    // callback a `null` en vez de mantener el tipo declarado.
+    const lastP: { current: PrefetchProgress | null } = { current: null };
     const completed = await prefetchAllImages(
-      (p) => setDlProgress(p),
+      (p) => { lastP.current = p; setDlProgress(p); },
       cancelRef.current,
     );
     setDlProgress(null);
-    if (completed) await setImagesDownloaded(true);
+    setLastFailed(lastP.current?.failed ?? 0);
+    if (completed && countMissingImages() === 0) await setImagesDownloaded(true);
   }
 
   function cancelDownload() {
     cancelRef.current.cancelled = true;
     setDlProgress(null);
+  }
+
+  async function deletePack() {
+    await deleteImagePack();
+    await setImagesDownloaded(false);
+    setLastFailed(0);
   }
 
   return (
@@ -373,7 +391,9 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
           <View style={s.offlineBox}>
             <View style={s.offlineDoneRow}>
               <Icon name="check" size={16} color={colors.accent} />
-              <Text style={s.offlineDoneText}>{t('offline.doneDesc')}</Text>
+              <Text style={s.offlineDoneText}>
+                {t('offline.doneDesc').replace('{count}', String(localImageCount()))}
+              </Text>
             </View>
             <Pressable
               style={({ pressed }) => [s.btnOutline, pressed && pressedStyle]}
@@ -383,16 +403,41 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
             >
               <Text style={s.btnOutlineText}>{t('offline.redownload')}</Text>
             </Pressable>
+            <Pressable
+              style={({ pressed }) => [s.btnOutline, pressed && pressedStyle]}
+              onPress={deletePack}
+              accessibilityRole="button"
+              accessibilityLabel={t('offline.delete')}
+            >
+              <Text style={s.btnOutlineText}>{t('offline.delete')}</Text>
+            </Pressable>
           </View>
         ) : (
-          <Pressable
-            style={({ pressed }) => [s.btnPrimary, pressed && pressedStyle]}
-            onPress={startDownload}
-            accessibilityRole="button"
-            accessibilityLabel={t('offline.download')}
-          >
-            <Text style={s.btnPrimaryText}>{t('offline.download')}</Text>
-          </Pressable>
+          <View style={s.offlineBox}>
+            {lastFailed > 0 ? (
+              <Text style={s.desc}>{t('offline.failed').replace('{failed}', String(lastFailed))}</Text>
+            ) : null}
+            <Pressable
+              style={({ pressed }) => [s.btnPrimary, pressed && pressedStyle]}
+              onPress={startDownload}
+              accessibilityRole="button"
+              accessibilityLabel={localImageCount() > 0 ? t('offline.resume') : t('offline.download')}
+            >
+              <Text style={s.btnPrimaryText}>
+                {localImageCount() > 0 ? t('offline.resume') : t('offline.download')}
+              </Text>
+            </Pressable>
+            {localImageCount() > 0 ? (
+              <Pressable
+                style={({ pressed }) => [s.btnOutline, pressed && pressedStyle]}
+                onPress={deletePack}
+                accessibilityRole="button"
+                accessibilityLabel={t('offline.delete')}
+              >
+                <Text style={s.btnOutlineText}>{t('offline.delete')}</Text>
+              </Pressable>
+            ) : null}
+          </View>
         )}
       </ScrollView>
     </View>

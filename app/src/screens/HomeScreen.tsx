@@ -29,6 +29,7 @@ import {
 import { listDecks } from '../lib/decks';
 import { useT } from '../lib/i18n';
 import { SetUpdateBanner } from '../components/SetUpdateBanner';
+import { ImagePackBanner } from '../components/ImagePackBanner';
 import { VaultValueCard } from '../components/VaultValueCard';
 
 // ─── Small inline SVG icons for tiles ────────────────────────────────────────
@@ -240,6 +241,7 @@ export function HomeScreen({ navigation }: HomeScreenProps) {
         showsVerticalScrollIndicator={false}
       >
       <SetUpdateBanner />
+      <ImagePackBanner />
 
       {/* Hero tile */}
       <HeroTile
