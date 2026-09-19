@@ -1,9 +1,11 @@
 // Configuración pequeña que el usuario tiene que ajustar a su entorno.
 //
-// Las imágenes se sirven vía CDN de jsDelivr desde el repo público
-// (GITHUB_USER/GITHUB_REPO). La carpeta images/ tiene que estar commiteada y
-// pusheada para que jsDelivr la resuelva; si una imagen falla (403/404),
-// CachedImage cae automáticamente a `image_source` (sitio oficial).
+// El CDN de jsDelivr desde el repo público (GITHUB_USER/GITHUB_REPO) sirve
+// SOLO box art y datos (data/index.json, meta.json, hashes.json). El arte de
+// cada carta nunca pasa por él: viene siempre de `image_source` (sitio
+// oficial), con persistencia local a cargo de lib/imageStore.ts — ver
+// lib/images.ts. La carpeta images/ tiene que estar commiteada y pusheada
+// para que jsDelivr resuelva el box art.
 
 export const GITHUB_USER = 'Kromm3D';
 // Repo público que sirve las imágenes (coincide con el remote `origin`).
@@ -28,10 +30,11 @@ export const PUBLIC_WEB_BASE = 'https://horohoro.tcg';
 export const USE_LOCAL_IMAGES = false;
 
 /**
- * Estrategia de imágenes:
- *   true  → primary = jsDelivr CDN (.jpg comprimido del repo),
- *           fallback = image_source (sitio oficial).
- *   false → primary = image_source (sitio oficial), sin intentar el CDN.
+ * Estrategia de CDN, ahora limitada a box art y datos (el arte de cada carta
+ * ya no la usa, ver nota arriba y lib/images.ts):
+ *   true  → box art/datos vía jsDelivr CDN (.jpg comprimido del repo).
+ *   false → sin CDN; box art cae a su propio fallback, datos se sirven solo
+ *           del bundle local.
  *
  * Requisito para true: la carpeta images/ tiene que estar commiteada en el repo
  * público. jsDelivr rechaza repos enormes con 403; si el repo de imágenes supera
@@ -40,7 +43,7 @@ export const USE_LOCAL_IMAGES = false;
  */
 export const CDN_AVAILABLE = true;
 
-/** Base URL del CDN para servir las imágenes del repo. */
+/** Base URL del CDN para servir el box art del repo. */
 export const IMAGE_BASE_URL =
   `https://cdn.jsdelivr.net/gh/${GITHUB_USER}/${GITHUB_REPO}@${GITHUB_BRANCH}`;
 

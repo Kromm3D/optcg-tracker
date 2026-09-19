@@ -1,6 +1,7 @@
-// Pack de imágenes offline — descarga todas las imágenes del CDN al
-// almacenamiento persistente del dispositivo (lib/imageStore.ts), para que la
-// app funcione sin conexión tras la primera descarga.
+// Pack de imágenes offline — descarga el arte de cada carta directamente del
+// sitio oficial (image_source) y el box art del CDN propio, al almacenamiento
+// persistente del dispositivo (lib/imageStore.ts), para que la app funcione
+// sin conexión tras la primera descarga.
 //
 // Reanudable: los ficheros ya presentes en disco se saltan, así que cancelar
 // y volver a pulsar "Descargar" continúa donde se quedó. Los fallos por
@@ -66,7 +67,7 @@ function allJobs(): Job[] {
   const jobs: Job[] = [];
   for (const card of CARD_LIST) {
     for (const v of card.variants) {
-      const url = imageUrl(v.image_local);
+      const url = v.image_source;
       if (url) jobs.push({ imageLocal: v.image_local, url });
     }
   }

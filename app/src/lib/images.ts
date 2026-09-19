@@ -1,6 +1,8 @@
-// Construye la URL final de una imagen a partir de `image_local` del índice.
-// Lo aislamos en un único módulo para poder cambiar la estrategia (CDN,
-// raw.githubusercontent, servidor propio) en un solo sitio.
+// El arte de cada carta ya no pasa nunca por nuestro CDN (ver resolveImageUris
+// más abajo): solo `image_source` (sitio oficial) o el almacenamiento local.
+// `imageUrl()` se conserva aquí exclusivamente para box art (lib/setBoxArt.ts)
+// y datos (data/index.json, meta.json, hashes.json) — arte del set, no de
+// cada carta, decisión aparte y documentada en AGENTS.md.
 
 import { IMAGE_BASE_URL, CDN_AVAILABLE } from '../config';
 import type { Variant } from '../types';
@@ -23,21 +25,19 @@ export function imageUrl(imageLocal: string): string {
 /**
  * Returns { uri, fallback? } ready to pass to <CachedImage>.
  *
- * Local (pack descargado) → uri = file://…, fallback = CDN.
- * CDN available          → uri = jsDelivr URL (.webp comprimido del repo),
- *                          fallback = image_source (sitio oficial) por si 403/404.
- * CDN blocked            → uri = image_source, no fallback.
- *
- * El fichero local se busca en un Set en memoria (lib/imageStore.ts), así que
- * esta función sigue siendo síncrona y barata para FlatList.
+ * El arte DE CADA CARTA ya no se sirve nunca desde nuestro CDN propio (evita
+ * redistribuir arte con copyright de Bandai desde infraestructura nuestra):
+ * la única fuente de red es `image_source`, el sitio oficial. El
+ * almacenamiento local (lib/imageStore.ts) es lo único que puede evitar esa
+ * petición de red. `imageUrl()`/CDN_AVAILABLE se conservan solo para box art
+ * (lib/setBoxArt.ts) y datos — arte del set, no de cada carta, decisión
+ * aparte y documentada en AGENTS.md.
  */
 export function resolveImageUris(v: Pick<Variant, 'image_local' | 'image_source'>): {
   uri: string;
   fallback?: string;
 } {
-  const cdn = imageUrl(v.image_local);
   const local = localImageUri(v.image_local);
-  if (local) return { uri: local, fallback: cdn || v.image_source || undefined };
-  if (cdn) return { uri: cdn, fallback: v.image_source || undefined };
+  if (local) return { uri: local, fallback: v.image_source || undefined };
   return { uri: v.image_source };
 }
