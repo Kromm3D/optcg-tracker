@@ -3,16 +3,22 @@
 > Persistent context across sessions. Read this at the start of every session.
 > Update it at the end of every feature. See CLAUDE.md §0 Rule 1 for the full protocol.
 
-**Last updated:** 2026-09-14 (**Mulligan Trainer — UI completa** sobre la lógica pura
+**Last updated:** 2026-09-19 (**APK standalone + pack de imágenes descargable, fin del
+CDN propio para arte de carta** — rama `feature/standalone-apk`, superó y absorbió
+`feature/local-image-storage`. Typecheck verde, APK release compila, **NOT
+device-verified** (sin adb/emulador en este entorno). Ver entrada fechada de abajo —
+incluye decisiones pendientes sobre las imágenes ya publicadas en el repo.)
+
+**Last updated (previous):** 2026-09-14 (**Mulligan Trainer — UI completa** sobre la lógica pura
 ya escrita: pantalla `Mulligan` desde `DeckDetail`, hoja de setup (orden, líder rival,
 matchup, key cards), sesión y simulación de 200 manos. Typecheck verde, **verificado en
 preview web**, NO en dispositivo. Ver entrada fechada de abajo.)
 
-**Last updated (previous):** 2026-08-21 (**Dejamos de redistribuir arte de cartas** — el CDN propio ya no
-sirve imágenes de carta, solo box art/datos. La app las pide a `image_source` (sitio oficial) y
-las persiste en almacenamiento local. Typecheck verde, bundle web compila; **sin verificar aún
-en dispositivo real** (descarga/persistencia nativa de `expo-file-system`). Ver entrada fechada
-de abajo.)
+**Last updated (previous):** 2026-08-21 (**Dejamos de redistribuir arte de cartas** — entrada
+escrita para la rama `feature/local-image-storage`, que nunca se mergeó a `main` ni a
+`feature/mulligan-trainer`; la sección "Image Delivery" de abajo llevaba desde entonces
+describiendo ese trabajo como si estuviera integrado cuando no lo estaba. Corregido en la
+entrada del 2026-09-19 — leer esa antes que esta.)
 
 **Last updated (previous):** 2026-08-02 (4) (**Primera sesión de verificación en dispositivo**
 de todo el competitive-gap push: perfiles OK, metadatos de copia OK, P&L OK. Se
@@ -29,14 +35,106 @@ precio. Typecheck verde, **nada verificado en dispositivo**. Ver la entrada
 fechada de abajo.)
 
 **Last updated (older):** 2026-07-30 (**Scan action-sheet** — replaced the scanner's silent auto-add-to-collection with a post-match action sheet: view profile / add to deck / add to collection (qty stepper) / open Cardmarket price. Typecheck-green, **not yet device-verified** — device was disconnected mid-session, user asked to keep developing without testing for now. See dated entry below.)
-**Current branch:** `feature/mulligan-trainer` (branched off `main`). El trabajo de
-imágenes locales (2026-08-21) vive ahora en su propia rama `feature/local-image-storage`
-(commit `5196e00e`, sin mergear, pendiente de verificar en dispositivo).
+**Current branch:** `feature/standalone-apk` (branched off `feature/mulligan-trainer`,
+sin mergear a `main`). Absorbe y supera `feature/local-image-storage` (commit
+`5196e00e`, sin mergear, no borrar todavía — conserva el cambio de
+scraper/CI que `feature/standalone-apk` no portó, ver entrada del 2026-09-19).
 **App version:** 0.1.0 (pre-release)
 
 ---
 
 ## Current uncommitted state (read before committing)
+
+### 2026-09-19 — APK standalone: pack de imágenes descargable + fin del CDN propio para arte de carta (typecheck-green, APK release compila, NOT device-verified)
+
+**Por qué:** dos pedidos encadenados. (1) Un `.apk` que funcione sin servidor de
+desarrollo ni dependencias en caliente, guardando el arte de las cartas en el
+dispositivo. (2) A medio camino, Eloi cortó en seco: las imágenes NO debían ir
+DENTRO del APK (redistribuir arte de Bandai empaquetado es fácilmente
+demandable). Al ejecutar, salió un tercer hallazgo: la rama `feature/standalone-apk`
+seguía sirviendo el arte desde nuestro propio CDN (jsDelivr sobre el repo
+público) antes de guardarlo — mismo problema legal, solo que con un paso
+intermedio. Se descubrió además que existía una rama sin mergear,
+`feature/local-image-storage` (commit `5196e00e`, base `93a152b3`), que ya
+había resuelto ese tercer punto de forma más simple (pedir siempre a
+`image_source`, el sitio oficial) pero sin pack descargable ni APK. Se fusionó
+la idea: mi almacenamiento (mejor, atómico y resumable) + su fuente (oficial,
+nunca nuestro CDN).
+
+**Arquitectura final:**
+- `app/src/lib/imageStore.ts` (nuevo): almacén persistente en
+  `Paths.document/cards/<SET>/<fichero>.webp` vía `expo-file-system` (API
+  nueva `File`/`Directory`/`Paths`, ahora declarada explícitamente en
+  `package.json`, antes solo colgaba de `expo` por hoisting). Set en memoria +
+  `subscribe()` (mismo patrón que `settings.ts`). Descargas atómicas
+  (`<fichero>.part` + rename; un corte de red/app nunca deja un `.webp`
+  truncado indexado como "presente"), deduplicadas (un `Map` de descargas en
+  vuelo evita dos streams sobre el mismo fichero), reanudables (salta lo que
+  ya está en disco).
+- `app/src/lib/images.ts` `resolveImageUris()`: local (`file://`) → si no,
+  **`image_source` directo (sitio oficial)**. El CDN propio (`imageUrl()`) ya
+  NO se usa para arte de carta en ningún camino — verificado en la revisión
+  final recorriendo los 20 sitios que llaman a `resolveImageUris`. Sigue
+  sirviendo box art (`lib/setBoxArt.ts`) y datos (`index.json`/`meta.json`/
+  `hashes.json`, texto sin copyright) — decisión aparte, ver "Riesgo aceptado"
+  abajo.
+- `app/src/lib/imagePrefetch.ts`: pack completo reanudable con estado propio
+  en el módulo (no en la pantalla) — así Ajustes sigue mostrando progreso real
+  aunque el usuario navegue fuera y vuelva. Incluye box art en el pack (si no,
+  los banners de set quedaban en blanco sin conexión).
+- `app/src/screens/SettingsScreen.tsx`: descargar/cancelar/reanudar/borrar (con
+  confirmación), contador de fallos, tamaño real advertido: **~1,7 GB**, no
+  ~320 MB — el arte ahora son PNG del sitio oficial (mediana 199 KB, media 375
+  KB por carta), no los WebP comprimidos de 66 KB que servíamos nosotros.
+- `app/src/components/ImagePackBanner.tsx` (nuevo): aviso en Home mientras el
+  pack no esté completo.
+- `App.tsx`: el primer render espera a que `initImageStore()` termine de
+  escanear disco (~4700 ficheros) antes de montar los tabs — si no, cualquier
+  imagen pintada durante ese hueco (p. ej. los líderes de mazo en Home) se
+  quedaba resuelta a red para siempre, aunque el pack ya estuviera completo.
+  Tiempo de ese escaneo: **sin medir, no hay dispositivo en este entorno**.
+- `app/android/app/src/main/AndroidManifest.xml` +
+  `res/xml/backup_rules.xml` + `res/xml/data_extraction_rules.xml`: excluyen
+  `cards/` de Android Auto Backup (314 MB+ ahí reventaría la cuota de 25 MB y
+  apagaría el backup silencioso de TODO lo demás, incluida la colección).
+  **`android/` es artefacto de prebuild** — `expo prebuild --clean` se
+  cargaría estos tres ficheros; falta un config plugin (`withAndroidManifest`)
+  para que sobreviva, ver QoL.
+
+**Verificado:** `npm run typecheck` limpio en cada commit. `cd app/android &&
+gradlew.bat assembleRelease` compila (`app-release.apk`, ~262 MB — más grande
+de lo esperado porque New Architecture se activó solo pese a
+`newArchEnabled: false` en `app.json`, ver Known Bugs). **NADA verificado en
+dispositivo real**: no había adb/emulador en este entorno. Antes de dar esto
+por cerrado falta probar, en un Android real: instalar el APK, descargar el
+pack completo (~1,7 GB, con Wi-Fi), matar la app a medio pack y confirmar que
+reanuda sin ficheros corruptos, poner modo avión y recorrer todas las
+pestañas + escáner, y medir cuánto tarda el escaneo de arranque.
+
+**Riesgo aceptado a propósito, requiere decisión de Eloi (NO se tocó nada de
+esto en esta rama):**
+1. El repo público (`Kromm3D/optcg-tracker`) sigue teniendo las 4704 imágenes
+   de carta commiteadas (~304 MB) y jsDelivr las sigue sirviendo en
+   `cdn.jsdelivr.net/gh/.../images/...` — la app dejó de pedirlas, pero
+   nuestra infraestructura no dejó de servirlas. El workflow diario
+   `.github/workflows/refresh-data.yml` (`python build_card_database.py
+   --images-only`) además sigue **añadiendo imágenes nuevas cada día**. Cerrar
+   esto de verdad exige: (a) portar a esta rama el cambio de
+   `scripts/build_card_database.py` que ya existe en `feature/local-image-storage`
+   (elimina `--images-only`/`download_all`/`collect_download_tasks`, hashea en
+   memoria sin tocar disco) y el workflow, y (b) decidir qué hacer con las
+   4704 imágenes ya commiteadas en el historial de git (borrarlas del HEAD no
+   basta si el historial sigue siendo público — reescribir historia es
+   destructivo, se pide confirmación explícita antes de tocarlo).
+2. `lib/setBoxArt.ts` sigue sirviendo box art (portadas de set) desde nuestro
+   CDN — mismo argumento legal que el arte de carta, escala mucho menor (~30
+   ficheros vs 4700), decisión consciente de dejarlo fuera de esta rama pero
+   sin blindaje.
+
+**Rama `feature/local-image-storage` (commit `5196e00e`) queda superada** por
+esta rama en la parte de la app (mismo objetivo, mejor almacenamiento) — pero
+conserva el cambio de scraper/CI del punto 1 que esta rama NO portó. No borrar
+esa rama hasta decidir el punto 1.
 
 ### 2026-09-14 (3) — Mulligan v2: mulligan sets (typecheck-green, web-verified, NOT device-verified)
 
@@ -2148,20 +2246,27 @@ yet — worth a pass through the Sets browser once art is live on the CDN
 - `src/data/loadIndex.ts` — loads the JSON index; exports `CARDS` (Record), `CARD_LIST` (sorted
   array), `INDEX_META`. Uses `metro.config.js` watchFolders trick to reach `../data`.
 
-### Image Delivery (rewritten 2026-08-21 — see diary entry)
+### Image Delivery (rewritten 2026-09-19 — see diary entry; a 2026-08-21 version of this
+section described `feature/local-image-storage`'s unmerged work as if it were live here —
+it never was. This is the actual state on `feature/standalone-apk`.)
 - **Card art**: no longer hosted/redistributed by us (copyright risk — we'd be redistributing
   Bandai's art from our own CDN). The app fetches each variant's `image_source` (official site)
-  directly, on demand, and persists it to `FileSystem.documentDirectory` (`lib/localImages.ts`,
-  `expo-file-system/legacy`) so the OS can't evict it like it could the old `expo-image` disk
-  cache. `CachedImage` (`components/CachedImage.tsx`) checks local storage first, falls back to
-  network + background-persists for next time. No-ops gracefully on web (`documentDirectory` is
-  `null` there — same graceful-degradation contract as `lib/ocr.ts`).
+  directly, on demand, and persists it to `Paths.document/cards/<SET>/` (`lib/imageStore.ts`,
+  `expo-file-system` new `File`/`Directory`/`Paths` API — now an explicit `package.json`
+  dependency) so the OS can't evict it like it could the old `expo-image` disk cache. Downloads
+  are atomic (temp `.part` + rename), deduplicated, and resumable; a module-level state in
+  `lib/imagePrefetch.ts` (not the screen) drives Settings' download/cancel/resume/delete UI and
+  the Home `ImagePackBanner`. `resolveImageUris()` (`lib/images.ts`) checks the local store first,
+  falls back to `image_source` directly — never to our CDN.
 - **Box art** (set covers, not per-card art) and **data** (`index.json`/`meta.json`/`hashes.json`,
   text — no copyright) still come from the jsDelivr CDN (`src/config.ts` `IMAGE_BASE_URL`,
   `lib/images.ts` `imageUrl()`, `lib/setBoxArt.ts`) — out of scope for this change, same risk
-  profile flagged for later if it ever matters.
-- "Offline image pack" (Settings) now downloads to the same local store instead of just warming
-  `expo-image`'s disk cache (`lib/imagePrefetch.ts`).
+  profile flagged for later if it ever matters (see 2026-09-19 diary entry, point 2).
+- **The public repo still hosts and serves the old committed card images** (~4700 files, ~304 MB,
+  `images/`), and the scraper pipeline (`scripts/build_card_database.py --images-only`, run daily
+  by `.github/workflows/refresh-data.yml`) still adds new ones. The app no longer asks for them,
+  but our infrastructure hasn't stopped redistributing them. See the 2026-09-19 diary entry's
+  "Riesgo aceptado" — this needs an explicit decision from Eloi, not a silent code change.
 
 ### Collection Management
 - `lib/collection.ts` — AsyncStorage key `optcg.collection.v1`. Variant-keyed map
@@ -2782,6 +2887,15 @@ plan). Static data (card index, prices, images) is never sent to Supabase.
 
 ## Known Bugs
 
+### B-18 — `newArchEnabled: false` en `app.json` ya no se respeta, New Architecture se activa igual (encontrado 2026-09-19, sin investigar)
+- **Síntoma:** al compilar `app-release.apk` en `feature/standalone-apk`, Gradle imprime
+  "WARNING: Setting `newArchEnabled=false`... is not supported anymore since React Native
+  0.82. The application will run with the New Architecture enabled by default." El APK
+  resultante pesa ~262 MB, más de lo esperado.
+- **No investigado todavía**: si esto rompe algo (el repo asume old-arch en varios sitios,
+  ver CLAUDE.md §3 "New Architecture is disabled") o si el proyecto ya viene arrastrando
+  esto desde antes de esta rama. Revisar antes de fiarse de cualquier build de release.
+
 ### B-17 — Sync resucitaba las cartas borradas: no había tombstones — FIXED (2026-08-02, encontrado en code review de PR #2)
 - **Ficheros:** `app/src/lib/collection.ts`, `app/src/lib/sync.ts`,
   `app/src/lib/friends.ts`, `app/src/lib/publicBinder.ts`.
@@ -3089,6 +3203,31 @@ plan). Static data (card index, prices, images) is never sent to Supabase.
 ---
 
 ## QoL / Future Improvements
+
+### Standalone APK follow-ups (2026-09-19, `feature/standalone-apk`)
+- **Config plugin for the Android backup manifest.** `AndroidManifest.xml` +
+  `res/xml/backup_rules.xml`/`data_extraction_rules.xml` are hand-edited in the committed
+  `android/` prebuild folder. `expo prebuild --clean` silently drops them. Needs a small
+  `withAndroidManifest`/`withStringsXml` Expo config plugin so the exclusion survives a
+  clean prebuild.
+- **Scrub the scraper pipeline of card-image downloads** (port `feature/local-image-storage`'s
+  `scripts/build_card_database.py`/`refresh-data.yml` changes) and **decide what to do with the
+  ~4700 card images already committed to the public repo** — see the 2026-09-19 diary entry's
+  "Riesgo aceptado". Not done in `feature/standalone-apk`; needs Eloi's explicit sign-off,
+  especially for any git-history rewrite.
+- **Box art still served from our own CDN** (`lib/setBoxArt.ts`) — same copyright argument as
+  card art, much smaller scale (~30 files). Move it to the local store too, or accept the risk
+  explicitly and document why the scale difference matters.
+- **Measure the cold-start image-store scan** (`initImageStore()`, ~4700 files) on a real device
+  — `App.tsx` now blocks first paint on it (see B-18's neighbor entry in the diary); if it's slow,
+  consider scanning lazily per-screen instead of gating the whole app.
+- **`CachedImage`'s only fallback for card art is `image_source` itself** (no CDN fallback exists
+  anymore) — if the official site 404s an image with no local copy, it's a blank placeholder with
+  no recovery. Historically that's why the CDN existed (hotlink failures). Watch for this in the
+  field; a curated re-host under our control would reintroduce the same legal question this
+  branch just closed.
+- **Real release keystore** — `assembleRelease` is still signed with the debug keystore
+  (`android/app/build.gradle`); fine for sideloading, not for a store.
 
 ### Scanner: frame-to-frame consistency voting (follow-up to B-14)
 B-14's rotation fix is device-verified but not fully robust — see the "NOT fully
