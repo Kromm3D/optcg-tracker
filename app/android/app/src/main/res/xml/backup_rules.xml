@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- El pack de imágenes offline (files/cards, ~320 MB) queda FUERA del backup:
+<!-- El pack de imágenes offline (files/cards, ~1,7 GB) queda FUERA del backup:
      supera de largo la cuota de 25 MB de Auto Backup y, si se incluye, Android
      desactiva en silencio el backup de todo lo demás (la colección, que vive en
      AsyncStorage). Las imágenes se pueden volver a descargar del CDN. -->

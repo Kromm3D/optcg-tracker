@@ -407,7 +407,7 @@ export const es: Record<TKey, string> = {
 
   // Offline images
   'offline.title': 'Imágenes sin conexión',
-  'offline.desc': 'Descarga todo el arte de cartas a este dispositivo (~320 MB) para usar la app sin conexión. Recomendado con Wi-Fi. Las imágenes no van dentro de la app: se guardan solo en tu dispositivo.',
+  'offline.desc': 'Descarga todo el arte de cartas a este dispositivo (~1,7 GB) para usar la app sin conexión. Recomendado con Wi-Fi. Las imágenes no van dentro de la app: se guardan solo en tu dispositivo.',
   'offline.download': 'Descargar todo',
   'offline.resume': 'Continuar descarga',
   'offline.redownload': 'Buscar imágenes que falten',
@@ -417,9 +417,9 @@ export const es: Record<TKey, string> = {
   'offline.done': 'Descargado',
   'offline.doneDesc': 'Todo el arte está disponible sin conexión ({count} imágenes).',
   'offline.delete': 'Borrar imágenes descargadas',
-  'offline.deleteConfirm': '¿Borrar todas las imágenes descargadas (~320 MB)?',
+  'offline.deleteConfirm': '¿Borrar todas las imágenes descargadas (~1,7 GB)?',
   'offline.banner.title': 'Descarga las imágenes para usar la app sin conexión',
-  'offline.banner.body': '~320 MB, una sola vez. Mejor con Wi-Fi.',
+  'offline.banner.body': '~1,7 GB, una sola vez. Mejor con Wi-Fi.',
   'offline.banner.cta': 'Descargar',
 
   // Generic
