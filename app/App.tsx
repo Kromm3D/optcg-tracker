@@ -266,9 +266,14 @@ export default function App() {
     }
   }, []);
 
+  // El escaneo del almacén de imágenes tarda (miles de ficheros en el puente
+  // nativo). Hasta que termina, resolveImageUris() no sabe qué hay en disco y
+  // devolvería la URL de red — por eso se espera antes de pintar nada.
+  const [storeReady, setStoreReady] = useState(false);
+
   useEffect(() => {
     if (fontsLoaded) {
-      void initImageStore();
+      void initImageStore().then(() => setStoreReady(true));
       checkForUpdate();
       void initPriceHistory();
     }
@@ -284,7 +289,7 @@ export default function App() {
     void loadSettings().then((s) => setNeedsProfile(s.profile == null));
   }, []);
 
-  if (!fontsLoaded || needsProfile === undefined) {
+  if (!fontsLoaded || needsProfile === undefined || !storeReady) {
     return <LoadingSplash />;
   }
 
