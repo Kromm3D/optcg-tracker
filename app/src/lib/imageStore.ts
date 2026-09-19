@@ -15,12 +15,19 @@ import { Platform } from 'react-native';
 import { Directory, File, Paths } from 'expo-file-system';
 
 const ROOT_NAME = 'cards';
+const PART_SUFFIX = '.part';
 const SUPPORTED = Platform.OS !== 'web';
 
 let ready = false;
 let initPromise: Promise<void> | null = null;
 let present = new Set<string>();
 const listeners = new Set<() => void>();
+// Descargas en curso por ruta relativa: una petición duplicada espera a la
+// existente en vez de abrir un segundo stream sobre el mismo fichero.
+const inFlight = new Map<string, Promise<boolean>>();
+// URI del directorio raíz (con '/' final), calculada una sola vez. Evita
+// construir objetos nativos File/Directory en cada render de cada miniatura.
+let rootUri: string | null = null;
 
 function emit() {
   for (const l of listeners) l();
@@ -43,6 +50,20 @@ function rootDir(): Directory {
 function fileFor(rel: string): File {
   const [set, name] = rel.split('/');
   return new File(new Directory(rootDir(), set), name);
+}
+
+function getRootUri(): string {
+  if (rootUri === null) {
+    const uri = rootDir().uri;
+    rootUri = uri.endsWith('/') ? uri : `${uri}/`;
+  }
+  return rootUri;
+}
+
+/** Fichero final válido: acaba en .webp y no está vacío (una descarga
+ *  truncada por corte de red / cierre de la app nunca debe indexarse). */
+function isCompleteImage(f: File): boolean {
+  return f.name.endsWith('.webp') && (f.size ?? 0) > 0;
 }
 
 /** true si `rel` tiene forma '<SET>/<fichero>' (ambas partes no vacías). */
@@ -70,7 +91,13 @@ export async function initImageStore(): Promise<void> {
           for (const entry of root.list()) {
             if (!(entry instanceof Directory)) continue;
             for (const f of entry.list()) {
-              if (f instanceof File) next.add(`${entry.name}/${f.name}`);
+              if (!(f instanceof File)) continue;
+              if (f.name.endsWith(PART_SUFFIX)) {
+                // Resto de una descarga interrumpida: fuera.
+                try { f.delete(); } catch {}
+                continue;
+              }
+              if (isCompleteImage(f)) next.add(`${entry.name}/${f.name}`);
             }
           }
           present = next;
@@ -95,11 +122,13 @@ export function hasLocalImage(imageLocal: string): boolean {
   return isValidRel(rel) && present.has(rel);
 }
 
-/** URI file:// del fichero guardado, o '' si no está en disco (o estamos en web). */
+/** URI file:// del fichero guardado, o '' si no está en disco (o estamos en web).
+ *  Devuelve un string plano (sin instanciar File/Directory): esto corre en
+ *  el render de cada miniatura de las FlatList. */
 export function localImageUri(imageLocal: string): string {
   if (!hasLocalImage(imageLocal)) return '';
   try {
-    return fileFor(toRelPath(imageLocal)).uri;
+    return `${getRootUri()}${toRelPath(imageLocal)}`;
   } catch (e) {
     console.warn('[imageStore] localImageUri failed', imageLocal, e);
     return '';
@@ -114,22 +143,47 @@ export function localImageCount(): number {
  * Descarga `url` a cards/<SET>/<fichero>. Si ya existe, no descarga (esto es
  * lo que hace el pack reanudable). Devuelve true si el fichero está en disco
  * al terminar. No lanza: un 404/403 del CDN se registra y se devuelve false.
+ *
+ * Atómico: se descarga a `<fichero>.part` y se renombra al final, así un
+ * corte a medias nunca deja un .webp truncado que luego se indexe como
+ * presente. Si ya hay una descarga en curso para la misma ruta, se espera a
+ * esa en vez de abrir un segundo stream sobre el mismo fichero.
+ *
+ * No emite a los listeners por fichero (serían miles de re-renders): el
+ * progreso fluye por imagePrefetch; el store solo emite en init/clear.
  */
 export async function downloadImage(imageLocal: string, url: string): Promise<boolean> {
   if (!SUPPORTED || !imageLocal || !url) return false;
   const rel = toRelPath(imageLocal);
+  if (!isValidRel(rel)) return false;
   if (present.has(rel)) return true;
-  try {
-    const target = fileFor(rel);
-    target.parentDirectory.create({ intermediates: true, idempotent: true });
-    await File.downloadFileAsync(url, target, { idempotent: true });
-    present.add(rel);
-    emit();
-    return true;
-  } catch (e) {
-    console.warn('[imageStore] download failed', rel, e);
-    return false;
-  }
+  const running = inFlight.get(rel);
+  if (running) return running;
+
+  const task = (async () => {
+    let target: File | null = null;
+    let part: File | null = null;
+    try {
+      target = fileFor(rel);
+      part = new File(target.parentDirectory, `${target.name}${PART_SUFFIX}`);
+      target.parentDirectory.create({ intermediates: true, idempotent: true });
+      if (part.exists) part.delete();
+      await File.downloadFileAsync(url, part, { idempotent: true });
+      if ((part.size ?? 0) <= 0) throw new Error('empty download');
+      part.moveSync(target, { overwrite: true });
+      present.add(rel);
+      return true;
+    } catch (e) {
+      console.warn('[imageStore] download failed', rel, e);
+      try { if (part?.exists) part.delete(); } catch {}
+      try { if (target?.exists) target.delete(); } catch {}
+      return false;
+    } finally {
+      inFlight.delete(rel);
+    }
+  })();
+  inFlight.set(rel, task);
+  return task;
 }
 
 /** Borra cards/ entero y vacía el Set. */
