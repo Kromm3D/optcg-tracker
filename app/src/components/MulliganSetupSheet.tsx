@@ -182,25 +182,28 @@ export function MulliganSetupSheet({
               autoCapitalize="characters"
               autoCorrect={false}
             />
-            {leaders.map((c) => (
-              <Pressable
-                key={c.code}
-                style={({ pressed }) => [s.leaderRow, pressed && pressedStyle]}
-                onPress={() => {
-                  onOpponentLeader(c.code);
-                  setQuery('');
-                }}
-                accessibilityRole="button"
-              >
-                <CachedImage {...resolveImageUris(c.variants[0])} style={s.leaderThumb} />
-                <View style={{ flex: 1 }}>
-                  <Text style={s.leaderName} numberOfLines={1}>{c.name}</Text>
-                  <Text style={s.leaderMeta} numberOfLines={1}>
-                    {c.code}{c.colors?.length ? ` · ${c.colors.join('/')}` : ''}
-                  </Text>
-                </View>
-              </Pressable>
-            ))}
+            {leaders.map((c) => {
+              const art = resolveImageUris(c.variants[0]);
+              return (
+                <Pressable
+                  key={c.code}
+                  style={({ pressed }) => [s.leaderRow, pressed && pressedStyle]}
+                  onPress={() => {
+                    onOpponentLeader(c.code);
+                    setQuery('');
+                  }}
+                  accessibilityRole="button"
+                >
+                  <CachedImage uri={art.uri} fallbackUri={art.fallback} style={s.leaderThumb} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={s.leaderName} numberOfLines={1}>{c.name}</Text>
+                    <Text style={s.leaderMeta} numberOfLines={1}>
+                      {c.code}{c.colors?.length ? ` · ${c.colors.join('/')}` : ''}
+                    </Text>
+                  </View>
+                </Pressable>
+              );
+            })}
 
             {/* Matchup */}
             <Text style={s.label}>{t('mulligan.matchup')}</Text>

@@ -305,11 +305,12 @@ export function MulliganScreen({ route, navigation }: MulliganScreenProps) {
             {hand.map((code, i) => {
               const card = CARDS[code];
               const isKey = keyCards.includes(code);
+              const art = card ? resolveImageUris(card.variants[0]) : null;
               return (
                 <View key={`${code}-${i}`} style={{ width: cardW }}>
                   <View style={[s.cardFrame, isKey && s.cardKey, { height: cardH }]}>
-                    {card ? (
-                      <CachedImage {...resolveImageUris(card.variants[0])} style={s.cardImg} />
+                    {art ? (
+                      <CachedImage uri={art.uri} fallbackUri={art.fallback} style={s.cardImg} />
                     ) : null}
                   </View>
                   <Text style={s.cost}>
