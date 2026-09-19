@@ -416,6 +416,7 @@ export const en = {
   'offline.done': 'Downloaded',
   'offline.doneDesc': 'All card art is available offline ({count} images).',
   'offline.delete': 'Delete downloaded images',
+  'offline.deleteConfirm': 'Delete all downloaded images (~320 MB)?',
   'offline.banner.title': 'Get card images for offline use',
   'offline.banner.body': '~320 MB one-time download. Best on Wi-Fi.',
   'offline.banner.cta': 'Download',

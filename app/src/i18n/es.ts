@@ -417,6 +417,7 @@ export const es: Record<TKey, string> = {
   'offline.done': 'Descargado',
   'offline.doneDesc': 'Todo el arte está disponible sin conexión ({count} imágenes).',
   'offline.delete': 'Borrar imágenes descargadas',
+  'offline.deleteConfirm': '¿Borrar todas las imágenes descargadas (~320 MB)?',
   'offline.banner.title': 'Descarga las imágenes para usar la app sin conexión',
   'offline.banner.body': '~320 MB, una sola vez. Mejor con Wi-Fi.',
   'offline.banner.cta': 'Descargar',
