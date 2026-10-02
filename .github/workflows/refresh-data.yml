@@ -54,16 +54,14 @@ jobs:
         # Olvidar esta copia es el error clásico de este pipeline.
         run: cp data/index.json app/src/data/index.json
 
-      - name: Download images for any new cards
-        # Sin esto un set nuevo entra en el catálogo pero se ve con el hueco del
-        # CDN, y sobre todo NO SE PUEDE ESCANEAR: build_hashes necesita el
-        # fichero local. Salta las que ya existen, así que en una semana normal
-        # (sin set nuevo) no descarga nada y termina en segundos.
-        run: python scripts/build_card_database.py --images-only
-
-      - name: Hash the new images
-        # Incremental: reutiliza los ~4600 hashes ya calculados y sólo procesa
-        # los que faltan. Un set nuevo son ~120 imágenes, no el catálogo entero.
+      - name: Hash the new cards
+        # No commiteamos ninguna imagen de carta (riesgo de copyright): la app
+        # las pide directamente al sitio oficial. Esto solo descarga cada
+        # imagen NUEVA en memoria (nunca a disco) para calcular su hash y
+        # guardarlo en hashes.json — sin lo cual un set nuevo no se podría
+        # escanear. Incremental: reutiliza los ~4600 hashes ya calculados y
+        # solo procesa los que faltan. Un set nuevo son ~120 descargas
+        # temporales, no el catálogo entero.
         run: python scripts/build_card_database.py --hashes-only --only-missing
 
       - name: Verify the catalog did not shrink or empty out
@@ -122,8 +120,6 @@ jobs:
               if git diff --quiet -- "$f"; then st='sin cambios'; else st='**modificado**'; fi
               echo "| \`$f\` | $st |"
             done
-            new_imgs=$(git status --porcelain images | grep -c '^??' || true)
-            echo "| imágenes nuevas | $new_imgs |"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Open PR if the catalog moved
@@ -150,7 +146,6 @@ jobs:
             app/src/data/index.json
             app/src/data/meta.json
             app/src/data/hashes.json
-            images
 
   prices:
     name: Prices (Cardmarket, best effort)

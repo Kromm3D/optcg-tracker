@@ -14,14 +14,23 @@ recorriendo todas las series (boosters OP, EB, PRB, starter decks ST, promos…)
 ```
 .
 ├── scripts/
-│   └── build_card_database.py   # descarga datos+imágenes y genera el índice
+│   └── build_card_database.py   # genera el índice + hashes; NO descarga imágenes de carta
 ├── images/
-│   └── <SET>/<CODE>[_pN].png     # imágenes de cada carta y sus variantes
+│   └── boxart/<SET>[.<versión>].webp   # solo portadas de set — no arte de carta individual
 ├── data/
 │   ├── index.json                # índice que consume la app (lo genera el script)
+│   ├── hashes.json               # hashes perceptuales para el escáner offline
 │   └── index.example.json        # ejemplo de la estructura
 └── README.md
 ```
+
+**Este repo ya NO redistribuye el arte de cada carta.** `data/index.json` guarda
+`image_source`, la URL oficial de cada imagen; la app la pide directamente al
+sitio oficial la primera vez que hace falta y la guarda en su propio
+almacenamiento local (nunca en un CDN nuestro). Solo las portadas de set
+(`images/boxart/`, arte de portada del set, no de cada carta — ~30 ficheros)
+siguen viviendo aquí, porque el sitio oficial las retira en cuanto el set deja
+de estar a la venta y serían irrecuperables si no las guardásemos nosotros.
 
 ## El índice (`data/index.json`)
 
@@ -43,32 +52,35 @@ Necesitas Python 3 instalado.
 
 ```bash
 # 1. Instala las dependencias
-pip install requests beautifulsoup4
+pip install requests beautifulsoup4 pillow imagehash
 
 # 2. Genera solo el índice (rápido: metadatos de todas las series)
 python scripts/build_card_database.py --index-only
 
-# 3. Genera el índice + descarga las imágenes que falten (sets nuevos)
+# 3. Índice + hashes perceptuales (descarga cada imagen SOLO en memoria para
+#    hashearla, nunca la guarda en el repo)
 python scripts/build_card_database.py
+
+# Modo incremental (lo que corre el CI a diario): solo hashea lo que falte
+python scripts/build_card_database.py --hashes-only --only-missing
 ```
 
 El script incluye una pausa entre peticiones para **no sobrecargar el sitio
 oficial**. Por favor, no la reduzcas en exceso.
 
-## Servir las imágenes a la app (jsDelivr)
+## Servir los datos a la app (jsDelivr)
 
-Una vez subido este repo a GitHub, las imágenes se pueden servir gratis y rápido
-a través del CDN de jsDelivr, sin tocar nada:
-
-```
-https://cdn.jsdelivr.net/gh/<TU_USUARIO>/<TU_REPO>@main/images/OP14/OP14-033.png
-```
-
-Igual para el índice:
+Una vez subido este repo a GitHub, `data/index.json`, `meta.json` y
+`hashes.json` (texto, sin copyright) se pueden servir gratis y rápido a través
+del CDN de jsDelivr:
 
 ```
 https://cdn.jsdelivr.net/gh/<TU_USUARIO>/<TU_REPO>@main/data/index.json
 ```
+
+Las portadas de set (`images/boxart/`) también se sirven así — ver el aviso
+legal más abajo. **El arte de cada carta individual NO se sirve desde aquí**:
+la app lo pide directamente al sitio oficial.
 
 `raw.githubusercontent.com` también funciona, pero jsDelivr cachea y va mucho
 mejor cuando hay muchos usuarios.

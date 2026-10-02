@@ -45,6 +45,59 @@ scraper/CI que `feature/standalone-apk` no portó, ver entrada del 2026-09-19).
 
 ## Current uncommitted state (read before committing)
 
+### 2026-09-26 — Cerrado el punto pendiente del 19: repo sin fotos de carta, scraper sin descargarlas (typecheck-green, script verificado con --help/py_compile, NOT re-scraped live)
+
+**Por qué:** la entrada del 19 dejaba dos "riesgo aceptado" sin resolver. Eloi
+pidió cerrarlos: borrar las fotos del repo público y decidir qué hacer con el
+scraper. Dos decisiones suyas antes de tocar nada:
+1. **NO reescribir el historial de git** — las ~4704 imágenes siguen en
+   commits viejos (técnicamente recuperables ahí), solo se limpia el árbol
+   actual. Rápido, sin riesgo de romper clones/forks existentes.
+2. **Box art se queda en nuestro CDN** — mismo argumento legal que las
+   cartas, pero a escala de ~30 ficheros, y son irrecuperables si se borran
+   (la web oficial retira la página de un set en cuanto deja de estar a la
+   venta; nuestra copia es la única que queda para sets viejos).
+
+**Cambios:**
+- `git rm` de las 60 carpetas de `images/<SET>/` (4674 ficheros, ~304 MB del
+  árbol actual) — se conserva `images/boxart/` intacto.
+- `scripts/build_card_database.py`: portado tal cual el cambio que ya existía
+  sin mergear en `feature/local-image-storage` — elimina
+  `--images-only`/`download_all`/`collect_download_tasks`/`ThreadPoolExecutor`;
+  `build_hashes()` ahora descarga cada imagen a MEMORIA (nunca a disco) para
+  hashearla y la descarta. `fetch_box_art()` intacto (box art se sigue
+  commiteando).
+  **Corregido un bug del port antes de que doliera:** la versión de
+  `feature/local-image-storage` cambiaba `resolve_image_local()` a devolver
+  `f"{code}{suffix}.jpg"` (sin carpeta de set, extensión `.jpg`) — tenía
+  sentido para SU `localImages.ts` (que deriva su propio nombre de fichero de
+  un hash de la URL y ni siquiera lee `image_local`), pero **rompía
+  silenciosamente `app/src/lib/imageStore.ts`**, que exige `<SET>/<fichero>`
+  (`isValidRel`) y que los nombres acaben en `.webp` (`isCompleteImage`) para
+  indexar algo como "ya descargado". Con el formato del otro branch, la
+  próxima regeneración del índice habría hecho que CADA carta se
+  redescargase en cada arranque, para siempre, sin ningún error visible.
+  Arreglado: `resolve_image_local()` devuelve
+  `f"{set_prefix_of(code)}/{code}{suffix}.webp"` — mismo formato que ya usa
+  `data/index.json` hoy, compatible hacia atrás y hacia delante (`toRelPath()`
+  en `imageStore.ts` ya sabía quitar un prefijo `images/` opcional).
+- `.github/workflows/refresh-data.yml`: quitado el paso "Download images for
+  any new cards" y `images` de `add-paths`; el paso de hashing pasa a
+  `--hashes-only --only-missing` sobre `image_source` en memoria.
+- `README.md` y `CLAUDE.md`: reescritos donde describían el pipeline viejo
+  (`images/<SET>/<CODE>.jpg` commiteado, servir cartas por jsDelivr) — ambos
+  llevaban desde el merge del 19 sin corregir.
+
+**Verificado:** `python -m py_compile` + `--help` del script limpios;
+`npm run typecheck` verde. **NO se ha vuelto a correr el scraper contra el
+sitio real** (tardaría y golpearía la web en vivo) — `data/index.json` /
+`app/src/data/index.json` siguen con los datos de antes, que ya usaban el
+formato `<SET>/<fichero>.webp`, así que la app no ve ningún cambio hasta el
+próximo refresco diario del CI (que ahora sí generará ese mismo formato sin
+guardar el fichero en el repo). Repasar el primer PR que abra
+`data/catalog-refresh` tras este cambio para confirmar que `image_local` sale
+como se espera.
+
 ### 2026-09-19 — APK standalone: pack de imágenes descargable + fin del CDN propio para arte de carta (typecheck-green, APK release compila, NOT device-verified)
 
 **Por qué:** dos pedidos encadenados. (1) Un `.apk` que funcione sin servidor de
@@ -3210,14 +3263,10 @@ plan). Static data (card index, prices, images) is never sent to Supabase.
   `android/` prebuild folder. `expo prebuild --clean` silently drops them. Needs a small
   `withAndroidManifest`/`withStringsXml` Expo config plugin so the exclusion survives a
   clean prebuild.
-- **Scrub the scraper pipeline of card-image downloads** (port `feature/local-image-storage`'s
-  `scripts/build_card_database.py`/`refresh-data.yml` changes) and **decide what to do with the
-  ~4700 card images already committed to the public repo** — see the 2026-09-19 diary entry's
-  "Riesgo aceptado". Not done in `feature/standalone-apk`; needs Eloi's explicit sign-off,
-  especially for any git-history rewrite.
-- **Box art still served from our own CDN** (`lib/setBoxArt.ts`) — same copyright argument as
-  card art, much smaller scale (~30 files). Move it to the local store too, or accept the risk
-  explicitly and document why the scale difference matters.
+- ~~**Scrub the scraper pipeline of card-image downloads**~~ — DONE 2026-09-26, see the dated
+  diary entry below. Eloi explicitly declined the git-history rewrite (the ~4700 images stay
+  in old commits; only the current tree is clean); box art explicitly stays on the CDN
+  (official pages for retired sets disappear — our copy is the only one left).
 - **Measure the cold-start image-store scan** (`initImageStore()`, ~4700 files) on a real device
   — `App.tsx` now blocks first paint on it (see B-18's neighbor entry in the diary); if it's slow,
   consider scanning lazily per-screen instead of gating the whole app.

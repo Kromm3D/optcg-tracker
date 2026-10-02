@@ -80,10 +80,13 @@ npm run web            # expo start --web
 npm run typecheck      # tsc --noEmit  ← run this before declaring work done
 
 # --- Data pipeline (from repo root) ---
-pip install requests beautifulsoup4
+pip install requests beautifulsoup4 pillow imagehash
 python scripts/build_card_database.py --index-only   # fast: metadata only -> data/index.json
-python scripts/build_card_database.py                # full: also downloads missing images
-python scripts/compress_images.py                    # compress images/ (jpg)
+python scripts/build_card_database.py                # index + hashes.json (card images are
+                                                       # hashed in memory, never written to
+                                                       # the repo — see lib/imageStore.ts in app/)
+python scripts/compress_images.py                    # legacy: only relevant to the old
+                                                       # committed-card-images pipeline
 ```
 
 There is **no test runner and no linter** configured. `npm run typecheck` is the
@@ -101,12 +104,16 @@ primary automated gate — treat a clean typecheck as the bar for "done".
 ├── AGENTS.md                     # developer diary (Rule 1) — create/maintain
 ├── README.md                     # data-pipeline docs (Spanish)
 ├── scripts/
-│   ├── build_card_database.py    # scrapes official site -> data/index.json + images/
-│   └── compress_images.py
+│   ├── build_card_database.py    # scrapes official site -> data/index.json + hashes.json
+│   │                              # (+ images/boxart/, set covers only — no card art)
+│   └── compress_images.py        # legacy, old committed-card-images pipeline only
 ├── data/
 │   ├── index.json                # the card database the app consumes
 │   └── index.example.json
-├── images/<SET>/<CODE>[_pN].jpg  # card art + variants (served via CDN)
+├── images/boxart/<SET>[.<v>].webp # set box art only — NOT individual card art
+│                                  # (card art is never committed here; the app
+│                                  # fetches it from image_source and persists
+│                                  # it locally — see lib/imageStore.ts)
 └── app/                          # the Expo / React Native app
     ├── App.tsx                   # entry: NavigationContainer + stack + tabs
     ├── app.json                  # Expo config (name: HoroHoro.tcg)
@@ -161,14 +168,24 @@ break existing users' data.
 `src/i18n/en.ts` and `src/i18n/es.ts`. `en.ts` defines the `TKey` union and is
 the fallback. Language is persisted in `settings.ts` (single source of truth).
 
-**Images & CDN (`config.ts`, `lib/images.ts`, `components/CachedImage.tsx`).**
-Images are served from **jsDelivr** pointing at the public GitHub repo
-(`GITHUB_USER`/`GITHUB_REPO`@`GITHUB_BRANCH`). When `CDN_AVAILABLE` is true the
-primary source is the compressed `.jpg` on the CDN, with automatic fallback to
-`image_source` (the official site) on 403/404. The `images/` folder must be
-committed/pushed for the CDN to resolve. jsDelivr 403s on very large repos
-(~50 MB) — if that happens, split images into their own repo/Release and adjust
-`IMAGE_BASE_URL`.
+**Card art (`lib/imageStore.ts`, `lib/images.ts`, `components/CachedImage.tsx`).**
+Card art is **never** served from our own CDN (copyright — we'd be
+redistributing Bandai's art from infrastructure we control). `resolveImageUris()`
+resolves to a locally-persisted file (`Paths.document/cards/<SET>/…`, via
+`expo-file-system`) if the user already downloaded it, otherwise straight to
+`image_source` (the official site). Settings' "Offline image pack"
+(`lib/imagePrefetch.ts`) downloads the full catalog once, atomically and
+resumably, into that same local store.
+
+**Box art & data — CDN (`config.ts`, `lib/setBoxArt.ts`).** Set box art
+(`images/boxart/`, ~30 files — a *set's own* cover art, not per-card art) and
+`data/index.json`/`meta.json`/`hashes.json` (text, no copyright) still come
+from **jsDelivr** pointing at the public GitHub repo
+(`GITHUB_USER`/`GITHUB_REPO`@`GITHUB_BRANCH`), gated by `CDN_AVAILABLE`. Box
+art is kept there deliberately: the official site removes a set's product page
+once it's no longer for sale, so our copy is the only surviving source for
+older sets. jsDelivr 403s on very large repos (~50 MB) — not a concern now
+that only box art lives under `images/`.
 
 **OCR only runs in a custom dev build.** `lib/ocr.ts` lazily `require()`s
 `@react-native-ml-kit/text-recognition`, which **does not exist in Expo Go**.
