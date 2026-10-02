@@ -19,7 +19,7 @@ import { boxArtLocalPath, boxArtSetCodes } from './setBoxArt';
 
 export type PrefetchProgress = { done: number; total: number; failed: number };
 
-const BATCH = 8;
+const CONCURRENCY = 16;
 
 type Job = { imageLocal: string; url: string };
 
@@ -92,7 +92,7 @@ export function countMissingImages(): number {
 }
 
 /**
- * Descarga al disco, en lotes de BATCH, todo lo que falte. Devuelve true si
+ * Descarga al disco, con una cola de CONCURRENCY a la vez, todo lo que falte. Devuelve true si
  * recorrió todo (aunque haya `failed` > 0), false si se canceló.
  *
  * Si ya hay una descarga en curso devuelve ESA promesa sin arrancar otra:
@@ -114,16 +114,22 @@ export function prefetchAllImages(): Promise<boolean> {
       progress = { done, total, failed };
       emit();
 
-      for (let i = 0; i < jobs.length; i += BATCH) {
-        if (cancelled) return false;
-        const batch = jobs.slice(i, i + BATCH);
-        const results = await Promise.all(batch.map((j) => downloadImage(j.imageLocal, j.url)));
-        failed += results.filter((ok) => !ok).length;
-        done = Math.min(i + BATCH, total);
-        progress = { done, total, failed };
-        emit();
-      }
-      return true;
+      // Cola continua: CONCURRENCY workers sacan trabajos de un índice
+      // compartido, así una descarga lenta no frena a las demás.
+      let next = 0;
+      const worker = async () => {
+        while (!cancelled) {
+          const i = next++;
+          if (i >= total) return;
+          const ok = await downloadImage(jobs[i].imageLocal, jobs[i].url);
+          if (!ok) failed++;
+          done++;
+          progress = { done, total, failed };
+          emit();
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(CONCURRENCY, total) }, worker));
+      return !cancelled;
     } finally {
       lastFailed = progress?.failed ?? 0;
       progress = null;
