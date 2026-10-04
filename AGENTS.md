@@ -45,6 +45,51 @@ scraper/CI que `feature/standalone-apk` no portó, ver entrada del 2026-09-19).
 
 ## Current uncommitted state (read before committing)
 
+### 2026-10-04 — Web MVP, fase 1: imágenes de carta para la web (rama `feature/web-mvp`, typecheck-green, NOT verificado en navegador con imágenes reales — falta el bucket)
+
+**Auditoría web (solo lectura) — estado:** `expo export --platform web` compila
+(841 módulos, 5,2 MB JS) y la app arranca (onboarding, Home, Browse, rutas
+`/Tabs/Home`). Ya había guardas web (`cardDetect.web.ts`, `NativeScanCamera.web.tsx`,
+`imageStore` SUPPORTED, portapapeles, `useCardGrid`). **Pendiente de fases
+siguientes:** (2) ocultar en web el banner "pack de imágenes 1,7 GB" y el botón
+Scan de Home; (3) el login es email+contraseña, NO magic link (hace falta
+`signInWithOtp` + `detectSessionInUrl: true` en web + redirect URL);
+(4) `PUBLIC_WEB_BASE` sigue siendo el placeholder `https://horohoro.tcg`;
+(5) la web guardaría datos en `localStorage` (≈5 MB de tope) y sería "otro
+dispositivo" para el sync LWW — revisar antes de lanzar; (6) `npm run web` no
+llegó a abrir el puerto en la sesión de auditoría (el export estático sí).
+Solo se miraron Home y Browse en navegador; faltan Binder/Decks/Wishlist/Amigos/Profile.
+
+**Bloqueo encontrado:** el sitio oficial manda `Cross-Origin-Resource-Policy:
+same-site` → en un navegador NINGUNA imagen de carta cargaba (60+ errores
+`ERR_BLOCKED_BY_RESPONSE.NotSameSite`). En móvil nativo no aplica.
+
+**Decisión de Eloi (2026-10-04) — REVIERTE la regla "el arte de carta nunca sale
+de infraestructura nuestra" (CLAUDE.md, entradas del 19 y 26/09), SOLO para la web:**
+copia MEDIANA (~400 px, webp q78, ~49 KB/carta ≈ 230 MB total) servida desde un
+bucket de Cloudflare R2, como hace Card Kaizoku (comprobado: `cdn.cardkaizoku.com`,
+con anti-hotlink). Eloi lo decidió sabiendo que es el mismo riesgo legal que
+retiró del repo ("estirar el chicle"); Bandai no ha autorizado fan sites
+(su nota de PI habla de vender cartas/mercancía, no cubre fan sites, y dice no
+ser permiso formal). Mitigaciones: tamaño medio (nunca original), NUNCA vuelve a
+git (`web-images/` está en `.gitignore`), la app móvil sigue pidiendo a
+`image_source`, y hay interruptor de emergencia `WEB_IMAGES_ENABLED` en `config.ts`.
+Alternativa descartada por ahora: enlazar el CDN de TCGplayer (no bloquea hotlink,
+pero faltan sus IDs por carta y no se leyeron sus términos).
+
+**Cambios:** `scripts/build_web_images.py` (nuevo; genera `web-images/<SET>/<f>.webp`,
+reutiliza `build_card_database.py`, sin dependencias nuevas, NO sube nada),
+`config.ts` (`WEB_IMAGES_BASE_URL` = '' hasta que exista el bucket,
+`WEB_IMAGES_ENABLED`), `lib/images.ts` (en web: URL del bucket o '' → marcador).
+Probado el script con `--limit 5`.
+
+**Lo que tiene que hacer Eloi a mano:** (a) correr `python scripts/build_web_images.py`
+(~4700 descargas, tarda); (b) crear el bucket R2 en Cloudflare con dominio público
+y subir `web-images/`; (c) poner la URL en `WEB_IMAGES_BASE_URL`; (d) añadir
+anti-hotlink (regla de Cloudflare por Referer) y un aviso "no oficial / arte de
+Bandai" en la web. **Riesgo a apuntar:** Supabase gratis se pausa por inactividad
+(DNS NXDOMAIN) — no resuelto, a tener en cuenta antes de un lanzamiento público.
+
 ### 2026-09-26 — Cerrado el punto pendiente del 19: repo sin fotos de carta, scraper sin descargarlas (typecheck-green, script verificado con --help/py_compile, NOT re-scraped live)
 
 **Por qué:** la entrada del 19 dejaba dos "riesgo aceptado" sin resolver. Eloi

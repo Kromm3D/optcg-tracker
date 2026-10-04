@@ -55,6 +55,22 @@ export const IMAGE_BASE_URL =
  */
 export const DATA_BASE_URL = `${IMAGE_BASE_URL}/data`;
 
+/**
+ * Arte de carta SOLO para la versión web (decisión de Eloi, 2026-10-04, que
+ * revierte "nunca desde infraestructura nuestra" — ver AGENTS.md). El sitio
+ * oficial manda CORP same-site, así que el navegador no puede enlazarlo; la web
+ * sirve una copia mediana (~400 px) desde un bucket de Cloudflare R2, generada
+ * con scripts/build_web_images.py. La app móvil NO la usa: sigue pidiendo a
+ * `image_source`.
+ *
+ * WEB_IMAGES_BASE_URL: URL pública del bucket, sin barra final. Vacía hasta que
+ *   exista el bucket → la web muestra marcadores en vez de arte.
+ * WEB_IMAGES_ENABLED: interruptor de emergencia. `false` apaga TODO el arte de
+ *   carta en web con un redeploy (p. ej. si llega una petición de retirada).
+ */
+export const WEB_IMAGES_BASE_URL = '';
+export const WEB_IMAGES_ENABLED = true;
+
 /** URL base de la búsqueda de Cardmarket para One Piece TCG. */
 export const CARDMARKET_BASE = 'https://www.cardmarket.com/en/OnePiece/Products/Search';
 

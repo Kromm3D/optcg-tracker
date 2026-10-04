@@ -39,3 +39,6 @@ app/metro.log
 screen.png
 *.screenshot.png
 web_run.log
+
+# Web image copies (uploaded to R2 by hand, never committed)
+web-images/

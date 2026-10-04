@@ -4,7 +4,8 @@
 // y datos (data/index.json, meta.json, hashes.json) — arte del set, no de
 // cada carta, decisión aparte y documentada en AGENTS.md.
 
-import { IMAGE_BASE_URL, CDN_AVAILABLE } from '../config';
+import { Platform } from 'react-native';
+import { IMAGE_BASE_URL, CDN_AVAILABLE, WEB_IMAGES_BASE_URL, WEB_IMAGES_ENABLED } from '../config';
 import type { Variant } from '../types';
 import { localImageUri } from './imageStore';
 
@@ -37,6 +38,12 @@ export function resolveImageUris(v: Pick<Variant, 'image_local' | 'image_source'
   uri: string;
   fallback?: string;
 } {
+  // Web: el sitio oficial bloquea el hotlink (CORP same-site), así que o hay
+  // copia propia en el bucket o no hay arte (CachedImage pinta el marcador).
+  if (Platform.OS === 'web') {
+    const rel = (v.image_local || '').replace(/^\/?(images\/)?/, '');
+    return { uri: WEB_IMAGES_ENABLED && WEB_IMAGES_BASE_URL && rel ? `${WEB_IMAGES_BASE_URL}/${rel}` : '' };
+  }
   const local = localImageUri(v.image_local);
   if (local) return { uri: local, fallback: v.image_source || undefined };
   return { uri: v.image_source };
