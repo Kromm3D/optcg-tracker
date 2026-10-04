@@ -121,6 +121,24 @@ export async function signIn(email: string, password: string): Promise<AuthResul
   return { ok: true };
 }
 
+/** Magic link por email (SOLO web). Vuelve a `window.location.origin` y
+ *  `detectSessionInUrl` (supabase.ts) recoge la sesión. `shouldCreateUser: false`:
+ *  solo entra quien ya tiene cuenta — el registro sigue siendo email+contraseña+
+ *  username, porque el trigger handle_new_user necesita el username en
+ *  user_metadata y un alta por magic link no lo traería. */
+export async function signInWithMagicLink(email: string): Promise<AuthResult> {
+  if (!supabase) return { ok: false, error: 'backend-disabled' };
+  const { error } = await supabase.auth.signInWithOtp({
+    email: email.trim(),
+    options: {
+      shouldCreateUser: false,
+      emailRedirectTo: typeof window !== 'undefined' ? window.location.origin : undefined,
+    },
+  });
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
+}
+
 /** Cierra la sesión. Los datos locales NO se borran (siguen disponibles offline). */
 export async function signOut(): Promise<void> {
   if (!supabase) return;

@@ -6,10 +6,12 @@
 // de features nativas: comprobar disponibilidad antes de usar).
 //
 // La sesión se persiste en AsyncStorage (la misma que usa el resto de la app),
-// con auto-refresh del token. `detectSessionInUrl` se desactiva: no hay flujo de
-// redirect OAuth por URL en React Native.
+// con auto-refresh del token. `detectSessionInUrl` solo se activa en web: ahí el
+// magic link vuelve a la app con la sesión en la URL (hash); en React Native no
+// hay redirect por URL.
 
 import 'react-native-url-polyfill/auto';
+import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE_ANON_KEY, SUPABASE_ENABLED, SUPABASE_URL } from '../config';
@@ -20,7 +22,7 @@ export const supabase: SupabaseClient | null = SUPABASE_ENABLED
         storage: AsyncStorage,
         persistSession: true,
         autoRefreshToken: true,
-        detectSessionInUrl: false,
+        detectSessionInUrl: Platform.OS === 'web',
       },
     })
   : null;

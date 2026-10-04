@@ -458,6 +458,8 @@ export const en = {
   'account.username': 'Username',
   'account.haveAccount': 'I already have an account',
   'account.noAccount': 'Create a new account',
+  'account.magicLink': 'Email me a magic link instead',
+  'account.magicLinkSent': 'Check your email: the link signs you in. Existing accounts only.',
   'account.signOut': 'Sign out',
   'account.signedInAs': 'Signed in as',
   'account.checkEmail': 'Check your email to confirm your account, then sign in.',

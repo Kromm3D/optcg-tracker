@@ -6,6 +6,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -24,6 +25,7 @@ import {
   getProfile,
   isSignedIn,
   signIn,
+  signInWithMagicLink,
   signOut,
   signUp,
   subscribe as subAuth,
@@ -108,6 +110,14 @@ function AuthForm() {
     else if (res.needsConfirmation) setMsg(t('account.checkEmail'));
   }
 
+  async function sendMagicLink() {
+    setBusy(true);
+    setMsg(null);
+    const res = await signInWithMagicLink(email);
+    setBusy(false);
+    setMsg(res.ok ? t('account.magicLinkSent') : res.error ?? 'error');
+  }
+
   return (
     <View style={{ gap: 12 }}>
       <Text style={s.desc}>{t('account.localFirst')}</Text>
@@ -164,6 +174,19 @@ function AuthForm() {
           </Text>
         )}
       </Pressable>
+
+      {Platform.OS === 'web' && mode === 'signin' && (
+        <Pressable
+          onPress={sendMagicLink}
+          disabled={busy || email.trim().length === 0}
+          hitSlop={HIT_SLOP}
+          accessibilityRole="button"
+          accessibilityLabel={t('account.magicLink')}
+          style={({ pressed }) => pressed && pressedStyle}
+        >
+          <Text style={s.link}>{t('account.magicLink')}</Text>
+        </Pressable>
+      )}
 
       <Pressable
         onPress={() => { setMode(mode === 'signin' ? 'signup' : 'signin'); setMsg(null); }}

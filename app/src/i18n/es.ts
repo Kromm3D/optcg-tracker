@@ -459,6 +459,8 @@ export const es: Record<TKey, string> = {
   'account.username': 'Nombre de usuario',
   'account.haveAccount': 'Ya tengo una cuenta',
   'account.noAccount': 'Crear una cuenta nueva',
+  'account.magicLink': 'Enviarme un enlace mágico por correo',
+  'account.magicLinkSent': 'Revisa tu correo: el enlace te inicia sesión. Solo para cuentas existentes.',
   'account.signOut': 'Cerrar sesión',
   'account.signedInAs': 'Sesión iniciada como',
   'account.checkEmail': 'Revisa tu correo para confirmar la cuenta y luego inicia sesión.',
