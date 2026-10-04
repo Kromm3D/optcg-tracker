@@ -459,6 +459,7 @@ export const es: Record<TKey, string> = {
   'account.username': 'Nombre de usuario',
   'account.haveAccount': 'Ya tengo una cuenta',
   'account.noAccount': 'Crear una cuenta nueva',
+  'web.disclaimer': 'HoroHoro.tcg es un proyecto de fans no oficial, sin relación con Bandai. El arte y los nombres de One Piece son © Eiichiro Oda / Shueisha, Toei Animation, Bandai.',
   'account.magicLink': 'Enviarme un enlace mágico por correo',
   'account.magicLinkSent': 'Revisa tu correo: el enlace te inicia sesión. Solo para cuentas existentes.',
   'account.signOut': 'Cerrar sesión',

@@ -324,6 +324,7 @@ export function HomeScreen({ navigation }: HomeScreenProps) {
           onPress={() => navigation.navigate('Settings')}
         />
       </View>
+      {Platform.OS === 'web' && <Text style={s.webDisclaimer}>{t('web.disclaimer')}</Text>}
       </ScrollView>
     </View>
   );
@@ -332,6 +333,14 @@ export function HomeScreen({ navigation }: HomeScreenProps) {
 // ─── Styles ───────────────────────────────────────────────────────────────────
 
 const s = StyleSheet.create({
+  webDisclaimer: {
+    marginTop: 24,
+    textAlign: 'center',
+    fontSize: 12,
+    lineHeight: 17,
+    color: colors.textDim,
+    fontFamily: fonts.ui,
+  },
   alertCard: {
     backgroundColor: colors.surface,
     borderWidth: 1,

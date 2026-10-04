@@ -458,6 +458,7 @@ export const en = {
   'account.username': 'Username',
   'account.haveAccount': 'I already have an account',
   'account.noAccount': 'Create a new account',
+  'web.disclaimer': 'HoroHoro.tcg is an unofficial fan project, not affiliated with Bandai. One Piece card art and names are © Eiichiro Oda / Shueisha, Toei Animation, Bandai.',
   'account.magicLink': 'Email me a magic link instead',
   'account.magicLinkSent': 'Check your email: the link signs you in. Existing accounts only.',
   'account.signOut': 'Sign out',

@@ -45,6 +45,16 @@ scraper/CI que `feature/standalone-apk` no portó, ver entrada del 2026-09-19).
 
 ## Current uncommitted state (read before committing)
 
+### 2026-10-04 (cont.) — Web MVP, fases 2-6 (rama `feature/web-mvp`, typecheck-green, verificado en navegador sobre export estático; NO probado contra Supabase real ni en Cloudflare)
+
+- **Fase 2** — `Platform.OS === 'web'` oculta: botón Scan (Home, Browse, Binder, Decks), banner del pack de imágenes (Home) y la sección "imágenes offline" de Ajustes. `ScanScreen` sigue registrada pero inalcanzable en web.
+- **Fase 3** — Magic link: `auth.signInWithMagicLink` (`signInWithOtp`, `shouldCreateUser: false`, redirect a `window.location.origin`), `detectSessionInUrl: Platform.OS === 'web'` en `supabase.ts`, enlace "Email me a magic link" solo en web y solo en modo login. El registro sigue con contraseña+username (el trigger `handle_new_user` necesita el username). **No se envió ningún correo real: sin probar de extremo a extremo.**
+- **Fase 4** — `publicBinderUrl` usa `window.location.origin` en web (el placeholder `PUBLIC_WEB_BASE` solo vale para el móvil). Aviso "proyecto de fans no oficial" al pie de Home en web (`web.disclaimer`). `app/public/_headers` (nosniff, X-Frame-Options, Referrer-Policy, Permissions-Policy, HSTS; **sin CSP**). Script `npm run build:web`.
+- **Fase 5 — revisión del sync (sin cambios de código):** el LWW es por item/deck/wishlist con `updated_at`, sin ids de dispositivo, así que la web es simplemente "otro dispositivo" y encaja. Límites conocidos: (a) el reconcile corre al iniciar sesión, no hay sync periódico ni al volver a la pestaña → una pestaña web abierta no ve cambios del móvil hasta recargar; (b) dos pestañas web con el mismo `localStorage` pueden pisarse; (c) `AsyncStorage` en web es `localStorage` (~5 MB): una colección enorme podría rozar el tope. Nada de esto se ha tocado; decidir antes de lanzar.
+- **Fase 6** — `docs/WEB_DEPLOY.md`: pasos manuales de R2, Cloudflare Pages y Supabase (redirect URLs del magic link, SMTP propio, anti-hotlink).
+- **Verificado en navegador (export estático):** Home sin banner ni Scan y con aviso; Binder, Cards, Decks, Profile, Account renderizan; sin errores en consola; las cartas muestran marcador mientras `WEB_IMAGES_BASE_URL` esté vacío.
+- **Pendiente / riesgos:** bucket R2 + URL; `PUBLIC_WEB_BASE` real; Supabase gratis se pausa por inactividad (no resuelto); CSP; Wishlist/Amigos/Sets/Detail/Mulligan no recorridos en navegador; `npm run web` (Metro dev) no abrió el puerto en la sesión de auditoría (el export sí funciona); `index.json` del bundle trae 2665 cartas (hashes.json: 4571 variantes — normal, son variantes).
+
 ### 2026-10-04 — Web MVP, fase 1: imágenes de carta para la web (rama `feature/web-mvp`, typecheck-green, NOT verificado en navegador con imágenes reales — falta el bucket)
 
 **Auditoría web (solo lectura) — estado:** `expo export --platform web` compila
