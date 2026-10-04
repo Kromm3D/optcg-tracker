@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   FlatList,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -161,6 +162,7 @@ export function BrowseScreen({ navigation }: BrowseScreenProps) {
         <View style={s.search}>
           {/* Scan: la cámara vive ahora en la barra de búsqueda (antes era el
               FAB central). Acento + glow para que siga siendo la acción estrella. */}
+          {Platform.OS !== 'web' && (
           <Pressable
             onPress={() => navigation.navigate('Scan')}
             accessibilityRole="button"
@@ -169,6 +171,7 @@ export function BrowseScreen({ navigation }: BrowseScreenProps) {
           >
             <Icon name="camera" size={20} color={colors.onAccent} stroke={2} />
           </Pressable>
+          )}
           <Icon name="search" size={19} color={colors.textMut} />
           <TextInput
             value={q}

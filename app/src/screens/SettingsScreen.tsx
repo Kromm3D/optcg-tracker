@@ -2,7 +2,7 @@
 // All controls read/write lib/settings.ts; the i18n layer re-renders on change.
 
 import React, { useEffect, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { SettingsScreenProps } from '../navigation';
 import { smartGoBack } from '../lib/nav';
@@ -373,7 +373,8 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
           })}
         </View>
 
-        {/* Offline images */}
+        {/* Offline images — solo móvil: en web no hay almacenamiento de imágenes */}
+        {Platform.OS !== 'web' && (<>
         <Text style={s.sectionLabel}>{t('offline.title')}</Text>
         <Text style={s.desc}>{t('offline.desc')}</Text>
 
@@ -440,6 +441,7 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
             {stored > 0 ? deleteBtn : null}
           </View>
         )}
+        </>)}
       </ScrollView>
     </View>
   );

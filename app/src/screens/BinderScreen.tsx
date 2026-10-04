@@ -4,6 +4,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   FlatList,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -494,7 +495,7 @@ export function BinderScreen({ navigation, route }: BinderScreenProps) {
               style={s.actionScroll}
               contentContainerStyle={s.actionRow}
             >
-              {tab === 'owned' && (
+              {tab === 'owned' && Platform.OS !== 'web' && (
                 <Pressable
                   style={({ pressed }) => [s.scanBtn, pressed && pressedStyle]}
                   onPress={() => navigation.navigate('Scan')}

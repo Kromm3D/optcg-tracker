@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
   FlatList,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -127,6 +128,7 @@ export function DecksScreen({ navigation }: DecksScreenProps) {
               {/* Escanear desde Decks: al quitar el FAB central, el escáner
                   sólo era alcanzable desde Browse/Binder/Home, y construir un
                   mazo con las cartas en la mano es justo cuando hace falta. */}
+              {Platform.OS !== 'web' && (
               <Pressable
                 style={({ pressed }) => [s.newRow, pressed && pressedStyle]}
                 onPress={() => navigation.navigate('Scan')}
@@ -136,6 +138,7 @@ export function DecksScreen({ navigation }: DecksScreenProps) {
                 <Icon name="camera" size={18} color={colors.accent} />
                 <Text style={s.newRowText}>{t('home.scan')}</Text>
               </Pressable>
+              )}
             </View>
           }
           renderItem={({ item }) => (

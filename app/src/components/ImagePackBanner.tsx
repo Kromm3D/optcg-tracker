@@ -2,7 +2,7 @@
 // el pack no esté completo (settings.imagesDownloaded=false) y no se haya
 // descartado en esta sesión. Tap = Ajustes (donde vive la descarga).
 import React, { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Animated, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { getSettings, subscribe as subSettings } from '../lib/settings';
 import { colors, fonts, radii, spacing, type, pressedSurface, pressedStyle, HIT_SLOP } from '../theme';
@@ -19,7 +19,8 @@ export function ImagePackBanner() {
 
   useEffect(() => subSettings(() => setSettings(getSettings())), []);
 
-  const visible = !settings.imagesDownloaded && !dismissed;
+  // El pack offline es solo móvil (imageStore no existe en web).
+  const visible = Platform.OS !== 'web' && !settings.imagesDownloaded && !dismissed;
 
   useEffect(() => {
     if (!visible) return;

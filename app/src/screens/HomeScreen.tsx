@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -297,6 +298,7 @@ export function HomeScreen({ navigation }: HomeScreenProps) {
           onPress={() => navigation.navigate('Decks')}
           accent
         />
+        {Platform.OS !== 'web' && (
         <SectionTile
           icon="scan"
           label={t('home.scan')}
@@ -304,6 +306,7 @@ export function HomeScreen({ navigation }: HomeScreenProps) {
           onPress={() => navigation.navigate('Scan')}
           isNew
         />
+        )}
         <SectionTile
           icon="sets"
           label={t('home.sets')}
