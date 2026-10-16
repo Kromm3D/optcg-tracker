@@ -45,6 +45,15 @@ scraper/CI que `feature/standalone-apk` no portó, ver entrada del 2026-09-19).
 
 ## Current uncommitted state (read before committing)
 
+### 2026-10-16 — Spike del escáner: embeddings vs huella, prueba offline (rama `feature/scanner-embeddings`, NO toca la app, resultado SIMULADO)
+
+**Pregunta:** ¿un embedding de un modelo ya entrenado (sin entrenar nada) supera a la huella `rgb_average_hash` en el punto donde esta se rompe (B-14, error de encuadre)?
+**Montaje:** `scripts/eval_embeddings.py` (numpy + pillow + onnxruntime, sin torch). Modelos en `scripts/models/` (gitignored): DINOv2-small cuantizado (24,5 MB, `Xenova/dinov2-small`) y CLIP ViT-B/32 visión cuantizado (89 MB, `Xenova/clip-vit-base-patch32`). Referencias: `web-images/` (400 px, 4672 variantes, ver entrada web). Mismas degradaciones que `eval_scanner.py` (sin rotaciones) + `crop4/8+PHOTO_REAL`. 150 cartas, BD de 3785 variantes, top-1 por código base.
+**Resultado (media de 14 degradaciones, top-1):** huella 80,8 % · **DINOv2 media de parches sobre el recorte de ilustración 100,0 %** · DINOv2 CLS 99,0 % · CLIP 91,6-91,7 %. Donde la huella cae (`crop_jit_12%` 4 %, `crop8+PHOTO_REAL` 15,3 %) DINOv2-media/art mantiene 99,3-100 %. Con la carta entera en vez de la ilustración, DINOv2-media baja a 95,4 %: **el recorte de ilustración importa**.
+**Coste (CPU del PC, NO móvil):** DINOv2 ~32 ms/imagen, CLIP ~16 ms.
+**Límites — leer antes de fiarse:** (1) todas las queries salen de la propia imagen de referencia degradada: el mismo sesgo que ya engañó con B-14; sirve para COMPARAR descriptores, no para predecir la precisión real; (2) 150 cartas; (3) latencia en móvil sin medir; (4) no hay fotos reales en el repo; (5) CLS vs media de parches: la media gana aquí, sin explorar más.
+**Pendiente / siguiente:** validar con 20-30 fotos reales del móvil (fundas, brillos) antes de integrar; si aguanta, diseño de integración (runtime ONNX/TFLite nativo en RN con `newArchEnabled: false` — sin elegir ni verificar compatibilidad — y matriz de ~4672×384 floats ≈ 7 MB, o int8 ≈ 1,8 MB).
+
 ### 2026-10-04 (cont.) — Web MVP, fases 2-6 (rama `feature/web-mvp`, typecheck-green, verificado en navegador sobre export estático; NO probado contra Supabase real ni en Cloudflare)
 
 - **Fase 2** — `Platform.OS === 'web'` oculta: botón Scan (Home, Browse, Binder, Decks), banner del pack de imágenes (Home) y la sección "imágenes offline" de Ajustes. `ScanScreen` sigue registrada pero inalcanzable en web.
