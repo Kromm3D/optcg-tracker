@@ -42,3 +42,4 @@ web_run.log
 
 # Web image copies (uploaded to R2 by hand, never committed)
 web-images/
+scripts/models/
