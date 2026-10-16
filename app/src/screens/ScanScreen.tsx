@@ -46,6 +46,7 @@ import { ScanResultSheet, type ScanResultAction } from '../components/ScanResult
 import { BulkTargetSheet, type BulkSelection } from '../components/BulkTargetSheet';
 import type { BulkTarget } from '../components/BulkActionBar';
 import { matchTopK } from '../lib/cardMatch';
+import { dumpScanCrop } from '../lib/scanDebug';
 import { createScanVoter, MIN_CONFIDENT_SCORE } from '../lib/scanVote';
 import { isCardDetectAvailable } from '../lib/cardDetect';
 import { BulkScanSheet } from '../components/BulkScanSheet';
@@ -351,6 +352,7 @@ export function ScanScreen({ navigation }: ScanScreenProps) {
         pausedRef.current = true; // evitar re-fire mientras se procesa
         const results = await matchTopK(uri, undefined, 3);
         pausedRef.current = false;
+        dumpScanCrop(uri, results, scanMode);
         if (results.length) handleScanResults(results);
         // No-match feedback only in auto mode; in tap mode the shutter handles it.
       }
@@ -379,6 +381,7 @@ export function ScanScreen({ navigation }: ScanScreenProps) {
       setIsProcessing(true);
       const results = await matchTopK(pending, undefined, 3);
       setIsProcessing(false);
+      dumpScanCrop(pending, results, 'shutter');
       if (results.length) handleScanResults(results);
       else showNoMatch();
       return;

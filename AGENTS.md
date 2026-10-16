@@ -45,6 +45,11 @@ scraper/CI que `feature/standalone-apk` no portó, ver entrada del 2026-09-19).
 
 ## Current uncommitted state (read before committing)
 
+### 2026-10-16 (cont.) — Volcado de recortes reales del escáner (dev-only, typecheck-green, NO probado en dispositivo)
+
+Para medir el encuadre REAL del Stage-1 (lo que de verdad falta tras el spike de embeddings): `lib/scanDebug.ts` (`dumpScanCrop`) guarda cada recorte rectificado del detector nativo como `scan-debug/<ms>.png` + `<ms>.json` (modo + top-3 del matcher) en `Paths.document`, throttle 1,2 s y tope 300 por sesión. Llamado desde `ScanScreen` (`onNativeCardReady` y `handleShutter`). **Apagado por defecto**: `SCAN_DEBUG_DUMP` en `config.ts` = `process.env.EXPO_PUBLIC_SCAN_DEBUG === '1'` (sin editar código). Sin ajustes ni textos, sin dependencias nuevas.
+**Cómo usarlo:** aceptar la depuración USB en el móvil (estaba `unauthorized`); en `app/`: `EXPO_PUBLIC_SCAN_DEBUG=1 npm run android` (build DEBUG: con release no hay `adb run-as`); escanear 20-30 cartas; sacar los ficheros con `adb exec-out run-as com.kromm.horohorotcg ls files/scan-debug` / `cat`. Luego medir hash vs DINOv2 sobre esos recortes (`scripts/eval_real_photos.py` adaptado). Riesgos sin verificar: que `atob` y `File.write(Uint8Array)` funcionen en el dispositivo; el `.json` solo recoge candidatos con score ≥ mínimo.
+
 ### 2026-10-16 — Spike del escáner: embeddings vs huella, prueba offline (rama `feature/scanner-embeddings`, NO toca la app, resultado SIMULADO)
 
 **Pregunta:** ¿un embedding de un modelo ya entrenado (sin entrenar nada) supera a la huella `rgb_average_hash` en el punto donde esta se rompe (B-14, error de encuadre)?
