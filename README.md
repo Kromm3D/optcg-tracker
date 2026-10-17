@@ -14,13 +14,19 @@ recorriendo todas las series (boosters OP, EB, PRB, starter decks ST, promos…)
 ```
 .
 ├── scripts/
-│   └── build_card_database.py   # genera el índice + hashes; NO descarga imágenes de carta
+│   ├── build_card_database.py   # genera el índice + hashes; NO guarda imágenes de carta
+│   └── build_prices.py          # precios de Cardmarket
 ├── images/
 │   └── boxart/<SET>[.<versión>].webp   # solo portadas de set — no arte de carta individual
 ├── data/
 │   ├── index.json                # índice que consume la app (lo genera el script)
 │   ├── hashes.json               # hashes perceptuales para el escáner offline
+│   ├── meta.json                 # versión del índice, para detectar actualizaciones
+│   ├── prices.json               # precios (EUR)
 │   └── index.example.json        # ejemplo de la estructura
+├── app/                          # la app (ver app/README.md)
+├── supabase/                     # backend opcional: cuentas, sync y amigos
+├── docs/                         # guías e historial
 └── README.md
 ```
 
@@ -37,14 +43,14 @@ de estar a la venta y serían irrecuperables si no las guardásemos nosotros.
 Es el corazón del sistema. Mapea cada **código** de carta a todas sus **variantes**
 (normal, alt art, parallel...). La app móvil funciona así:
 
-1. El OCR lee el código impreso de la carta, p.ej. `OP14-033`.
-2. La app busca ese código en `index.json`.
-3. Muestra las **miniaturas de todas las variantes** de esa carta.
-4. El usuario toca la que coincide con la carta que tiene en la mano.
+1. La cámara detecta la carta, la endereza y calcula un hash de su ilustración.
+2. La app busca el hash más parecido en `hashes.json` y obtiene el código, p.ej. `OP14-033`.
+3. Con ese código, `index.json` da **todas las variantes** de la carta.
+4. El usuario confirma la que coincide con la carta que tiene en la mano.
 5. La app abre el precio de esa versión en Cardmarket (EUR).
 
-Esto resuelve el problema de las *alternate arts*: el OCR no puede distinguirlas
-solo por el código, pero el usuario sí las distingue de un vistazo con las miniaturas.
+Confirmar la variante importa: algunas comparten ilustración y el escáner no
+siempre puede distinguirlas, pero el usuario sí, de un vistazo.
 
 ## Cómo generar la base de datos
 
@@ -67,6 +73,12 @@ python scripts/build_card_database.py --hashes-only --only-missing
 
 El script incluye una pausa entre peticiones para **no sobrecargar el sitio
 oficial**. Por favor, no la reduzcas en exceso.
+
+Después de regenerar el índice, cópialo también a la app, que usa su propia copia:
+
+```bash
+cp data/index.json app/src/data/index.json
+```
 
 ## Servir los datos a la app (jsDelivr)
 

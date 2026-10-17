@@ -1,0 +1,14 @@
+Fotos reales para probar el escaneo con embeddings.
+
+NOMBRE: el codigo de la carta tal como sale en la app.
+  OP01-001.jpg        carta normal
+  OP01-001_p1.jpg     version paralela / alt art
+  OP01-001__2.jpg     segunda foto de la misma carta (anade __2, __3...)
+
+COMO HACERLA:
+  - La carta ENTERA a la vista, con las 4 esquinas, y DERECHA (no girada).
+  - Hazla como en el uso real: con funda, con brillos, en la mano, luz de casa.
+  - Mezcla: unas con funda y brillo fuerte, otras faciles. Cartas variadas (lideres, foils, alt art).
+  - 20-30 fotos bastan. Formato jpg/png/webp.
+
+Esta carpeta esta en .gitignore: no se sube a git.

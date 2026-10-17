@@ -371,6 +371,8 @@ export const en = {
   'detail.traitSearch': 'Find cards with trait {trait}',
   'detail.variants': 'Variants',
   'detail.priceCardmarket': 'View price on Cardmarket',
+  'detail.avgPrice': 'Avg market price',
+  'detail.priceEstimate': 'Estimate',
   'detail.notFound': 'Card not found',
 
   // Set detail

@@ -1,105 +1,63 @@
-# OPTCG Collector — App (MVP)
+# HoroHoro.tcg — App
 
-App móvil para buscar cartas de One Piece TCG, ver sus variantes, marcar
-una colección personal y consultar el precio en Cardmarket.
+App para gestionar tu colección de One Piece TCG: cartas, mazos, wishlists, precios
+y escaneo con la cámara. Hecha con **Expo 56 / React Native 0.85** y TypeScript.
+Funciona sin conexión y sin cuenta; con cuenta añade sync y amigos.
 
-Hecha con **React Native + Expo** y TypeScript. Lee `../data/index.json`
-y descarga las imágenes desde el CDN (jsDelivr) del repo.
+## Arranque
 
-## Requisitos
-
-- Node.js 18 o superior.
-- App **Expo Go** en tu móvil (iOS o Android) — o un emulador.
-- Que el repo esté disponible en GitHub si quieres ver las imágenes en
-  un dispositivo real (jsDelivr necesita un repo público).
-
-## Arranque rápido
+Necesitas Node.js 20 o superior.
 
 ```bash
 cd app
 npm install
-npm start
+npm start            # QR para Expo Go o build de desarrollo
+npm run android      # build nativo: necesario para el escáner
+npm run web          # versión web (el primer render tarda ~40 s)
+npm run typecheck    # comprobación antes de dar algo por terminado
 ```
 
-Esto abre Expo en el navegador. Escanea el QR con la app de Expo Go en
-tu móvil y la app cargará en unos segundos.
+## Qué necesita build nativo
 
-## Configuración antes de probarla en serio
+En **Expo Go** no están el detector de cartas ni compartir como imagen. La app
+sigue funcionando y ofrece alternativas. En **web** no se ofrece el escáner.
 
-Antes de tener imágenes funcionando hay que ajustar el repo en
-`src/config.ts`:
+## Configuración (`src/config.ts`)
 
-```ts
-export const GITHUB_USER = 'tu-usuario';
-export const GITHUB_REPO = 'OPTCG-Collector';
-export const GITHUB_BRANCH = 'main';
-```
+Viene lista para usar. Lo que quizá quieras tocar:
 
-La app construye las URLs de las imágenes así:
-`https://cdn.jsdelivr.net/gh/{USER}/{REPO}@{BRANCH}/images/...`
+| Valor | Para qué sirve |
+|---|---|
+| `GITHUB_USER`, `GITHUB_REPO`, `GITHUB_BRANCH` | Repo público del que salen datos y portadas de set |
+| `PUBLIC_WEB_BASE` | Dominio de la web. **Provisional**, aún no hay nada publicado |
+| `WEB_IMAGES_BASE_URL` | Imágenes de carta para la web. Vacío = marcadores |
+| `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY` | Variables de entorno para usar un Supabase local |
 
-Mientras `GITHUB_USER` siga siendo `TU_USUARIO`, las miniaturas se
-mostrarán como placeholders. El resto de la app (búsqueda, colección,
-enlace a Cardmarket) funciona igual.
+En móvil, la imagen de cada carta se pide al sitio oficial y se guarda en el
+dispositivo. No pasa por nuestro CDN.
 
 ## Estructura
 
 ```
 app/
-├── App.tsx                 # entrada: NavigationContainer + tabs + stack
-├── package.json
-├── app.json                # config Expo
-├── babel.config.js
-├── metro.config.js         # extiende watchFolders para leer ../data/
-├── tsconfig.json
+├── index.js            # entrada: lee el tema guardado y carga App
+├── App.tsx             # navegación y barra de pestañas
+├── public/_headers     # cabeceras de seguridad de la web
+├── android/            # proyecto nativo
 └── src/
-    ├── config.ts           # usuario/repo de GitHub para el CDN
-    ├── types.ts            # Card, Variant, CollectionItem
-    ├── navigation.ts       # tipos de las rutas
-    ├── data/
-    │   └── loadIndex.ts    # require('../../../data/index.json')
-    ├── lib/
-    │   ├── images.ts       # imageUrl()
-    │   ├── cardmarket.ts   # buildCardmarketSearchUrl()
-    │   └── collection.ts   # AsyncStorage: get/set/adjust counts
+    ├── config.ts       # configuración
+    ├── navigation.ts   # tipos de las rutas
+    ├── theme.ts        # colores y fuentes
+    ├── types.ts        # modelo de datos
+    ├── data/           # copia local de índice, hashes y precios
+    ├── i18n/           # textos en inglés y español
+    ├── lib/            # lógica: colección, mazos, escáner, sync…
     ├── components/
-    │   └── VariantThumb.tsx
     └── screens/
-        ├── SearchScreen.tsx
-        ├── DetailScreen.tsx
-        └── CollectionScreen.tsx
 ```
 
-## Qué hace la app hoy
+## Más información
 
-- **Buscar**: filtro en memoria por código o nombre sobre el índice
-  completo (~2400 cartas). Sin retraso perceptible.
-- **Detalle**: ves todas las variantes de una carta (Normal, Parallel,
-  Manga, Alt Art...) con su imagen y rareza.
-- **Mi colección**: por cada variante hay un contador `−` / `+` que se
-  persiste con AsyncStorage. La pestaña "Mi colección" lista todas las
-  variantes con count > 0 y muestra un badge con la cantidad.
-- **Cardmarket**: cada variante tiene un botón "Ver en Cardmarket" que
-  abre la búsqueda por código (`?searchString=OP01-001`) en el navegador.
-
-## Lo que NO hace todavía
-
-- OCR de cartas con la cámara (el README del repo lo menciona como
-  objetivo futuro).
-- Precio en Cardmarket dentro de la app (requeriría API oficial o
-  scraping; el MVP solo abre la web).
-- Sincronización entre dispositivos (la colección vive solo en local).
-- Filtros avanzados (por set, color, rareza...).
-- i18n (la UI está en español hardcodeado).
-
-## Para extender
-
-- **Filtros por set / color**: añadir botones de filtro en `SearchScreen`
-  y enriquecer los datos del índice con esos campos (la API de OPTCG
-  los devuelve, hay que mapearlos en `build_card_database.py`).
-- **OCR**: integrar `expo-camera` + un servicio de OCR (Google ML Kit
-  en nativo, o un endpoint propio). Cuando lea el código, navegar a
-  `Detail` con ese code.
-- **Precio inline de Cardmarket**: lo más realista es un backend tuyo
-  que consuma la API oficial y cachee. Si te interesa, dilo y te
-  preparo el endpoint.
+- `../AGENTS.md`: estado actual, bugs abiertos y pendientes.
+- `../CLAUDE.md`: convenciones del código.
+- `../docs/WEB_DEPLOY.md`: cómo publicar la web.
