@@ -13,6 +13,7 @@
 // propagan después mediante el mirror push. La sincronización en tiempo real
 // entre dispositivos (realtime) queda fuera de v1 — se reconcilia en cada login.
 
+import { Platform } from 'react-native';
 import { supabase } from './supabase';
 import { getUser, onAuthChange } from './auth';
 import { onLocalChange, type SyncDomain } from './syncBus';
@@ -43,6 +44,8 @@ const pushTimers: Partial<Record<SyncDomain, ReturnType<typeof setTimeout>>> = {
 const listeners = new Set<() => void>();
 
 const PUSH_DEBOUNCE_MS = 1500;
+/** Mínimo entre re-sync al volver a la pestaña (web). */
+const RESYNC_MIN_MS = 30_000;
 
 function setStatus(s: SyncStatus): void {
   status = s;
@@ -89,6 +92,18 @@ if (supabase) {
       void pushDomain(domain);
     }, PUSH_DEBOUNCE_MS);
   });
+
+  // Web: una pestaña abierta no se enteraba de lo hecho en otro dispositivo
+  // hasta recargar. Al volver a verla se reconcilia (no si hay un push
+  // pendiente ni si acaba de sincronizar).
+  if (Platform.OS === 'web' && typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible' || !userId || reconciling) return;
+      if (Object.values(pushTimers).some(Boolean)) return;
+      if (lastSyncedAt && Date.now() - lastSyncedAt < RESYNC_MIN_MS) return;
+      void reconcileAll();
+    });
+  }
 }
 
 /** Fuerza un reconcile completo (botón "Sincronizar ahora"). */

@@ -96,25 +96,23 @@ export function FriendsScreen({ navigation }: FriendsScreenProps) {
 
         {results !== null && (
           <View style={s.section}>
-            {results.length === 0 ? (
+            {/* Quien ya está en alguna lista (amigo, solicitud entrante o saliente)
+                sale más abajo con sus acciones; repetirlo aquí lo duplicaba. */}
+            {results.filter((p) => !knownIds.has(p.id)).length === 0 ? (
               <Text style={s.desc}>{t('friends.noResults')}</Text>
             ) : (
-              results.map((p) => (
+              results.filter((p) => !knownIds.has(p.id)).map((p) => (
                 <View key={p.id} style={s.rowCard}>
                   <Avatar name={p.username} />
                   <Text style={s.name}>{p.username}</Text>
-                  {knownIds.has(p.id) ? (
-                    <Text style={s.mutedTag}>{t('friends.requested')}</Text>
-                  ) : (
-                    <Pressable
-                      style={({ pressed }) => [s.btnSmall, pressed && pressedStyle]}
-                      onPress={() => void sendRequest(p.id)}
-                      accessibilityRole="button"
-                      accessibilityLabel={t('friends.add')}
-                    >
-                      <Text style={s.btnSmallText}>{t('friends.add')}</Text>
-                    </Pressable>
-                  )}
+                  <Pressable
+                    style={({ pressed }) => [s.btnSmall, pressed && pressedStyle]}
+                    onPress={() => void sendRequest(p.id)}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('friends.add')}
+                  >
+                    <Text style={s.btnSmallText}>{t('friends.add')}</Text>
+                  </Pressable>
                 </View>
               ))
             )}

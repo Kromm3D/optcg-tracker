@@ -63,7 +63,7 @@ export function ProfileScreen({ navigation }: ProfileScreenProps) {
   // Friends sólo tiene sentido con backend y sesión iniciada (igual que en
   // AccountScreen, que esconde el acceso a Friends tras el estado signed-in).
   const rows: Row[] = [
-    { icon: 'user', title: 'profile.account', desc: 'profile.accountDesc', route: 'Account' },
+    { icon: 'user', title: 'profile.account', desc: signedIn ? 'profile.accountDescIn' : 'profile.accountDesc', route: 'Account' },
     ...(backendEnabled && signedIn
       ? [{ icon: 'binder', title: 'profile.friends', desc: 'profile.friendsDesc', route: 'Friends' } as Row]
       : []),

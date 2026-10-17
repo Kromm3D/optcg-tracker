@@ -441,6 +441,7 @@ export const en = {
   'profile.guestDesc': 'Sign in to back up and sync your collection.',
   'profile.account': 'Account & sync',
   'profile.accountDesc': 'Sign in, cloud backup and privacy',
+  'profile.accountDescIn': 'Cloud backup and privacy',
   'profile.friends': 'Friends',
   'profile.friendsDesc': 'Find players and view their binders',
   'profile.settings': 'Settings',

@@ -442,6 +442,7 @@ export const es: Record<TKey, string> = {
   'profile.guestDesc': 'Inicia sesión para respaldar y sincronizar tu colección.',
   'profile.account': 'Cuenta y sincronización',
   'profile.accountDesc': 'Inicio de sesión, copia en la nube y privacidad',
+  'profile.accountDescIn': 'Copia en la nube y privacidad',
   'profile.friends': 'Amigos',
   'profile.friendsDesc': 'Encuentra jugadores y mira sus binders',
   'profile.settings': 'Ajustes',
