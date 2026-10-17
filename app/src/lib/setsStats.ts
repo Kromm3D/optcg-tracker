@@ -11,6 +11,7 @@ import { CARD_LIST, SET_META } from '../data/loadIndex';
 import { setPrefix } from './filters';
 import { getOwnedFor, getVariantOwned } from './ownedAggregate';
 import { getSettings } from './settings';
+import { getPrice } from './prices';
 import type { Card, Variant } from '../types';
 
 /** Claves de los sub-buckets de evento/promo. */
@@ -157,6 +158,21 @@ export function summarizeSet(setCode: string): SetSummary {
   for (const e of entries) if (isEntryComplete(e)) owned += 1;
   const pct = total > 0 ? Math.round((owned / total) * 100) : 0;
   return { code: setCode, entries, cards: entries.map((e) => e.card), total, owned, pct };
+}
+
+/** Valor de mercado (EUR) de lo que el usuario tiene de este set: precio ×
+ *  copias de cada variante impresa en él. Sin factor de estado/gradeo (eso
+ *  vive en portfolio.ts, que opera sobre la colección entera). */
+export function setOwnedValue(summary: SetSummary): number {
+  let sum = 0;
+  for (const { card, variants } of summary.entries) {
+    if (variants.length === 0) {
+      sum += getPrice(card, '') * getVariantOwned(card.code, '');
+      continue;
+    }
+    for (const v of variants) sum += getPrice(card, v.suffix) * getVariantOwned(card.code, v.suffix);
+  }
+  return sum;
 }
 
 /** Rareza "real" de una carta dentro de un set: la de su impresion base

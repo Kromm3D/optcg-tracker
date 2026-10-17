@@ -11,7 +11,8 @@ import { ProgressRing } from './ProgressRing';
 import { hasBoxArt, boxArtUrl } from '../lib/setBoxArt';
 import { setNameFor } from '../lib/setMeta';
 import { COLOR_KEYS, OPTCG_COLORS, colors, fonts } from '../theme';
-import type { SetSummary, RarityBucket } from '../lib/setsStats';
+import { setOwnedValue, type SetSummary, type RarityBucket } from '../lib/setsStats';
+import { formatEur } from '../lib/currency';
 
 type Props = {
   summary: SetSummary;
@@ -19,7 +20,7 @@ type Props = {
   onPress: () => void;
 };
 
-const ROW_H = 150;
+const ROW_H = 168;
 const ART_FRACTION = 0.72;
 const ART_MAX_W = 480;
 
@@ -102,6 +103,14 @@ export function SetRow({ summary, rarities, onPress }: Props) {
           <Text style={s.count}>{owned}/{total}</Text>
         </View>
 
+        {/* Barra lineal de progreso + valor de lo que tengo de este set. */}
+        <View style={s.barRow}>
+          <View style={s.barTrack}>
+            <View style={[s.barFill, { width: `${Math.max(0, Math.min(100, pct))}%` }]} />
+          </View>
+          <Text style={s.value}>{formatEur(setOwnedValue(summary), { compact: true, grouped: true })}</Text>
+        </View>
+
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -145,6 +154,10 @@ const s = StyleSheet.create({
   code: { fontSize: 18, fontFamily: fonts.display, color: colors.text, letterSpacing: -0.3 },
   title: { fontSize: 11.5, fontFamily: fonts.uiSemi, color: colors.textMut, marginTop: 1 },
   count: { fontSize: 12, fontFamily: fonts.uiBold, color: colors.ghost },
+  barRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  barTrack: { flex: 1, height: 5, borderRadius: 3, backgroundColor: colors.ring, overflow: 'hidden' },
+  barFill: { height: 5, borderRadius: 3, backgroundColor: colors.ghost },
+  value: { fontSize: 12, fontFamily: fonts.uiBold, color: colors.text },
   rarityScroll: { flexGrow: 0 },
   rarityRow: { alignItems: 'center', gap: 14 },
   rarityCol: { alignItems: 'center', minWidth: 30 },

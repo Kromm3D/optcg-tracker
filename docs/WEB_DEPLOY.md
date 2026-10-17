@@ -1,6 +1,6 @@
 # Desplegar la web de HoroHoro.tcg (Cloudflare Pages + Supabase)
 
-Hecho por Claude el 2026-10-04. Lo que **tú** tienes que hacer a mano; el código ya está listo en `feature/web-mvp`.
+Hecho por Claude el 2026-10-04. Lo que **tú** tienes que hacer a mano; el código ya está en `main` **local**. Súbelo a GitHub antes de conectar Cloudflare Pages: el `main` público todavía no lo tiene (2026-12-25).
 
 ## 1. Imágenes de carta (R2)
 1. Desde la raíz del repo: `python scripts/build_web_images.py` (≈4700 descargas, ~230 MB en `web-images/`, ignorada por git).
@@ -15,7 +15,7 @@ Hecho por Claude el 2026-10-04. Lo que **tú** tienes que hacer a mano; el códi
 - Root directory: `app` · Build command: `npm install && npm run build:web` · Output directory: `dist`.
 - Variable de entorno `NODE_VERSION` = la que uses en local (≥ 20).
 - El fallback SPA (que `/Tabs/Home` funcione al recargar) es automático **si no existe un `404.html`**. No lo añadas.
-- Las cabeceras de seguridad salen de `app/public/_headers`. **No lleva CSP** (podía romper fuentes/scripts inline); añadirla es un paso aparte.
+- Las cabeceras de seguridad salen de `app/public/_headers`. **Incluye CSP** desde el 2026-10-17: si añades otro servicio externo, ponlo en `connect-src`.
 - Dominio propio → Pages → Custom domains. Cuando lo tengas, cambia `PUBLIC_WEB_BASE` en `config.ts` (lo usan los enlaces compartidos desde el móvil; en web se usa el dominio de la propia página).
 
 ## 3. Supabase (panel del proyecto, Frankfurt)
