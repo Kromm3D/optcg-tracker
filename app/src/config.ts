@@ -88,8 +88,13 @@ export const CARDMARKET_BASE = 'https://www.cardmarket.com/en/OnePiece/Products/
 //
 // Rellena estos valores desde el dashboard de Supabase:
 //   Project Settings → API → Project URL  y  Project API keys → anon public.
-export const SUPABASE_URL = 'https://hphdhozwuvbhduqrwdxn.supabase.co';
-export const SUPABASE_ANON_KEY = 'sb_publishable_09JAOzY-z5arPdqSspfdgg_UOpKb8BI';
+// Para pruebas contra el Supabase LOCAL (`npx supabase start`, ver
+// supabase/config.toml) basta con exportar EXPO_PUBLIC_SUPABASE_URL y
+// EXPO_PUBLIC_SUPABASE_ANON_KEY al compilar. Sin ellas, producción.
+export const SUPABASE_URL =
+  process.env.EXPO_PUBLIC_SUPABASE_URL || 'https://hphdhozwuvbhduqrwdxn.supabase.co';
+export const SUPABASE_ANON_KEY =
+  process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || 'sb_publishable_09JAOzY-z5arPdqSspfdgg_UOpKb8BI';
 
 /** true cuando hay credenciales configuradas; gatea toda la UI de cuenta/sync. */
 export const SUPABASE_ENABLED = SUPABASE_URL.length > 0 && SUPABASE_ANON_KEY.length > 0;

@@ -216,8 +216,12 @@ function CardThumbBase({
     if (addHoldRef.current.timer) clearTimeout(addHoldRef.current.timer);
     addHoldRef.current.timer = undefined;
   };
+  // En web, un toque más corto que ~50 ms no llega a disparar onPressIn (solo
+  // onPress): sin este respaldo el + / − "no hacía nada" con un tap rápido.
+  const pressInFired = useRef({ add: false, remove: false });
   const startAddHold = () => {
     if (!onAdd) return;
+    pressInFired.current.add = true;
     stopAddHold(); // idempotente: evita timers huérfanos al re-pulsar rápido
     addHoldRef.current.count = effectiveOwned;
     const step = () => {
@@ -239,6 +243,7 @@ function CardThumbBase({
   };
   const startRemoveHold = () => {
     if (!onRemove) return;
+    pressInFired.current.remove = true;
     stopRemoveHold();
     removeHoldRef.current.count = effectiveOwned;
     removeHoldRef.current.ticks = 0;
@@ -448,6 +453,10 @@ function CardThumbBase({
               <Pressable
                 onPressIn={startRemoveHold}
                 onPressOut={stopRemoveHold}
+                onPress={() => {
+                  if (!pressInFired.current.remove && effectiveOwned > 0) onRemove?.();
+                  pressInFired.current.remove = false;
+                }}
                 disabled={effectiveOwned <= 0}
                 hitSlop={HIT_SLOP}
                 accessibilityRole="button"
@@ -469,6 +478,10 @@ function CardThumbBase({
               <Pressable
                 onPressIn={startAddHold}
                 onPressOut={stopAddHold}
+                onPress={() => {
+                  if (!pressInFired.current.add) onAdd?.();
+                  pressInFired.current.add = false;
+                }}
                 hitSlop={HIT_SLOP}
                 accessibilityRole="button"
                 accessibilityLabel={`Add one ${card.code}`}
