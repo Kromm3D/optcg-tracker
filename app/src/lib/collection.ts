@@ -5,6 +5,7 @@
 // distinguir variantes de la misma carta (ej. "OP01-001" vs "OP01-001_p1").
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Platform } from 'react-native';
 import type { CardCondition, CardLanguage, CollectionItem, GradedInfo } from '../types';
 import { notifyLocalChange } from './syncBus';
 
@@ -50,6 +51,22 @@ let live: CollectionMap = {};
 let pendingRead: Promise<CollectionMap> | null = null;
 const listeners = new Set<() => void>();
 let writeTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Escribe ya lo que esté pendiente del debounce. En web, cerrar o recargar la
+ *  pestaña dentro de los 300 ms perdía el último toque; en nativo el sistema
+ *  no mata el JS en caliente, así que solo se engancha en web. */
+function flushPendingWrite(): void {
+  if (!writeTimer || !cache) return;
+  clearTimeout(writeTimer);
+  writeTimer = null;
+  AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(cache)).catch(() => {});
+}
+if (Platform.OS === 'web' && typeof window !== 'undefined') {
+  window.addEventListener('pagehide', flushPendingWrite);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushPendingWrite();
+  });
+}
 
 // Migración v1 → v2: el shape no cambia salvo el campo opcional `updatedAt`
 // (usado por la sync LWW). Los items legacy se sellan con un timestamp antiguo
