@@ -25,6 +25,15 @@ fechada de abajo.)
 
 ## Current uncommitted state (read before committing)
 
+### 2026-12-23 (3) — Barra de estado según el tema (typecheck verde, SIN verificar en dispositivo)
+
+`App.tsx` fijaba `StatusBar` en `light`: hora y batería blancas sobre el fondo
+casi blanco de Ghost Day. Ahora sigue a `themeMode`. `ScanScreen` fuerza `light`
+mientras tiene el foco (cámara negra en ambos temas); sin la condición de foco,
+Detail abierta desde el escáner heredaría iconos blancos. En web no se puede
+comprobar (la barra de estado no existe). Probar en claro: Home, Scan,
+Scan → Detail y volver.
+
 ### 2026-12-23 (2) — Iconos blancos sobre Hot Pink → `colors.onAccent` (verificado en web, NO en dispositivo)
 
 Nueve ficheros tenían `color="#fff"` en un icono o spinner sobre relleno

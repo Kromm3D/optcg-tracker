@@ -213,6 +213,8 @@ The app ships **two** themes, picked in Settings and applied on next restart (se
 
 **The Scrim-Ink Rule.** A few elements sit on a backdrop that's *always* dark regardless of theme — SetBanner's back-button circle and DeckRow's "⋯" menu circle, both `rgba(21,16,26,~0.55)` over busy key art, chosen for legibility over art, not over `bg`. Their icon ink uses the dedicated `onScrim` export (`#f6f0fa`, fixed), **not** `colors.text` — `colors.text` flips dark in Ghost Day, which would put dark icons on a dark circle.
 
+**The Status Bar Rule.** System icons follow the theme: light in Hollow Night, dark in Ghost Day (`STATUS_BAR_STYLE` in `App.tsx`). A screen with an always-dark backdrop overrides it while focused; the scanner camera is the only one today.
+
 **The Restart Rule.** Every screen's `StyleSheet.create({...colors...})` is a **module-level constant** — it's evaluated once, when the screen is first imported, and never again. Switching `colors.ghost` (the variable) at runtime doesn't touch styles already baked into those constants. So theme choice is read **once, at app boot**, before any screen module loads (`index.js` reads the stored preference and only *then* `require()`s `App` — see `lib/themeMode.ts`), and changing the setting in Settings requires a restart to take effect. There is no live-preview toggle; don't build one without first solving the static-StyleSheet problem (a real refactor, not a quick fix).
 
 ## 3. Typography
@@ -307,7 +309,6 @@ Framed grids run a tight inter-card gap but comfortable outer gutter via `useCar
 Found by reading the code on 2026-12-23. Not fixed yet; remove each item when it is.
 
 - **`RarityPip` ink is hardcoded dark** (`#0a0c10`), so it doesn't flip on Ghost Day's deep pink.
-- **Status bar is always `light`** (`App.tsx`), giving white system icons over Ghost Day's pale background.
 - **Danger buttons in Hollow Night** put white on `#ff5a68` (3.0:1).
 - **Uppercase tracked labels** appear in 11 places (e.g. `StatTile`, `SettingsScreen`), against the "no uppercase eyebrows" rule.
 - **Old-palette leftovers:** the scanner's `#22c55e` green and `#ec4899` pink, the `#0e0c1a` in `app.json`, comments still saying "cian", and the unused `@expo-google-fonts/sora` dependency.

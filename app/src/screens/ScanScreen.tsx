@@ -29,6 +29,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useIsFocused } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -534,6 +535,9 @@ export function ScanScreen({ navigation }: ScanScreenProps) {
 
   return (
     <View style={s.root}>
+      {/* Fondo negro en ambos temas → iconos del sistema claros. Sólo con foco:
+          Scan sigue montada debajo cuando se abre Detail encima. */}
+      {isFocused && <StatusBar style="light" />}
 
       {/* ── Camera feed ── */}
       {nativeMode && NativeComp ? (
