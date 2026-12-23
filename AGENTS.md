@@ -25,6 +25,14 @@ fechada de abajo.)
 
 ## Current uncommitted state (read before committing)
 
+### 2026-12-23 — PRODUCT.md y DESIGN.md puestos al día con "Hot Pink Night" (solo docs)
+
+Ambos seguían describiendo la paleta anterior (morado/cian, Sora). DESIGN.md se
+reescribió desde `theme.ts` y los componentes, con contrastes medidos. No se tocó
+código. Los incumplimientos encontrados están en DESIGN.md §7; el más visible:
+iconos blancos sobre Hot Pink (2,7:1) en 8 ficheros. El orbe "materializado" al
+100% que describía el documento no existe en el código actual.
+
 ### 2026-10-17 — Revamp visual "Hot Pink Night" (typecheck verde, SIN verificar en dispositivo)
 
 Paleta oficial de Perona (Hot Pink #FF69B4, Pink #FFB6C1, Red #E60012, Eerie
