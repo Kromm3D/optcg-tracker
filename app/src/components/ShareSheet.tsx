@@ -87,7 +87,7 @@ export function ShareSheet({ visible, onClose, title, cards, qtyFor }: ShareShee
           accessibilityRole="button"
           accessibilityLabel={t('binder.shareImage')}
         >
-          <Icon name="external" size={18} color="#fff" />
+          <Icon name="external" size={18} color={colors.onAccent} />
           <Text style={s.shareBtnText}>{t('binder.shareImage')}</Text>
         </Pressable>
       </View>

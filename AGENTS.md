@@ -25,12 +25,19 @@ fechada de abajo.)
 
 ## Current uncommitted state (read before committing)
 
+### 2026-12-23 (2) — Iconos blancos sobre Hot Pink → `colors.onAccent` (verificado en web, NO en dispositivo)
+
+Nueve ficheros tenían `color="#fff"` en un icono o spinner sobre relleno
+`accent`: 2,7:1 en Hollow Night, y distinto del texto de al lado. Ahora 6,6:1
+en oscuro; en claro no cambia (`onAccent` ya es blanco). Los `#fff` que quedan
+en `ScanScreen` y `CardThumb` van sobre fondo oscuro fijo: correctos. Typecheck
+verde; vistos en expo web Decks y Detail en ambos temas, el resto sin mirar.
+
 ### 2026-12-23 — PRODUCT.md y DESIGN.md puestos al día con "Hot Pink Night" (solo docs)
 
 Ambos seguían describiendo la paleta anterior (morado/cian, Sora). DESIGN.md se
 reescribió desde `theme.ts` y los componentes, con contrastes medidos. No se tocó
-código. Los incumplimientos encontrados están en DESIGN.md §7; el más visible:
-iconos blancos sobre Hot Pink (2,7:1) en 8 ficheros. El orbe "materializado" al
+código. Los incumplimientos encontrados están en DESIGN.md §7. El orbe "materializado" al
 100% que describía el documento no existe en el código actual.
 
 ### 2026-10-17 — Revamp visual "Hot Pink Night" (typecheck verde, SIN verificar en dispositivo)

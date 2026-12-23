@@ -668,7 +668,7 @@ export function ScanScreen({ navigation }: ScanScreenProps) {
             accessibilityLabel={t('scan.add')}
           >
             {isProcessing
-              ? <ActivityIndicator color="#fff" size="small" />
+              ? <ActivityIndicator color={colors.onAccent} size="small" />
               : <Text style={s.manualAddText}>{t('scan.add')}</Text>}
           </Pressable>
         </View>

@@ -86,7 +86,7 @@ export function DecksScreen({ navigation }: DecksScreenProps) {
             accessibilityRole="button"
             accessibilityLabel={t('decks.newDeck')}
           >
-            <Icon name="plus" size={18} color="#fff" />
+            <Icon name="plus" size={18} color={colors.onAccent} />
             <Text style={s.createBtnText}>{t('decks.newDeck')}</Text>
           </Pressable>
           <Pressable

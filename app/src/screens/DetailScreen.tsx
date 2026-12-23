@@ -263,7 +263,7 @@ export function DetailScreen({ route, navigation }: DetailScreenProps) {
         accessibilityLabel={t('detail.priceCardmarket')}
       >
         <Text style={s.cmText}>{t('detail.priceCardmarket')}</Text>
-        <Icon name="external" size={16} color="#fff" />
+        <Icon name="external" size={16} color={colors.onAccent} />
       </Pressable>
 
       {/* Variants */}

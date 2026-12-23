@@ -387,7 +387,7 @@ export function BinderScreen({ navigation, route }: BinderScreenProps) {
                 accessibilityRole="button"
                 accessibilityLabel={t('wl.newWishlist')}
               >
-                <Icon name="plus" size={18} color="#fff" />
+                <Icon name="plus" size={18} color={colors.onAccent} />
                 <Text style={s.createBtnText}>{t('wl.newWishlist')}</Text>
               </Pressable>
             </View>

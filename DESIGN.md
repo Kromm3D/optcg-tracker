@@ -291,7 +291,7 @@ Framed grids run a tight inter-card gap but comfortable outer gutter via `useCar
 - **Do** give every pressable a 44px target (`MIN_TOUCH`, or a smaller control plus `HIT_SLOP`) and press feedback.
 - **Do** route every visible string through `en.ts`/`es.ts` — no hardcoded UI text, ever.
 - **Do** keep the OPTCG's 6 official card colors confined to card-data rendering (dots, tone backgrounds) — never reuse them as UI state colors, and keep them visually distinct from either theme's brand colors.
-- **Do** reference `colors.accent`/`colors.onAccent` (etc.) for theme-dependent values — never hardcode a hex that only happens to look right in one theme (see §7: this bug is live right now).
+- **Do** reference `colors.accent`/`colors.onAccent` (etc.) for theme-dependent values — never hardcode a hex that only happens to look right in one theme (white icons on Hot Pink shipped this way in nine files, fixed 2026-12-23).
 
 ### Don't:
 - **Don't** introduce another saturated "decorative" color, or lend Red to anything but scanning — this is the single fastest way to break the system's legibility.
@@ -306,7 +306,6 @@ Framed grids run a tight inter-card gap but comfortable outer gutter via `useCar
 
 Found by reading the code on 2026-12-23. Not fixed yet; remove each item when it is.
 
-- **White icons on Hot Pink (2.7:1 in Hollow Night).** `color="#fff"` next to an `onAccent` label in `ShareSheet`, `WishlistPickerModal`, `WishlistDetailScreen`, `DeckDetailScreen`, `BinderScreen`, `DecksScreen`, `DetailScreen`, plus the spinner in `AccountScreen`. Should be `colors.onAccent`.
 - **`RarityPip` ink is hardcoded dark** (`#0a0c10`), so it doesn't flip on Ghost Day's deep pink.
 - **Status bar is always `light`** (`App.tsx`), giving white system icons over Ghost Day's pale background.
 - **Danger buttons in Hollow Night** put white on `#ff5a68` (3.0:1).
