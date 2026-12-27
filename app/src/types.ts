@@ -1,6 +1,8 @@
 // Modelo de datos de las cartas, tal como las produce
 // scripts/build_card_database.py en data/index.json.
 
+import type { SyncMark } from './lib/syncMerge';
+
 export interface Variant {
   /** Sufijo de la variante derivado de la URL de imagen (ej: "", "_p1", "_r1"). */
   suffix: string;
@@ -151,6 +153,10 @@ export interface Wishlist {
   createdAt: number;
   /** Timestamp (ms) of the last change. Used by cloud sync. */
   updatedAt?: number;
+  /** true = tombstone (deleted locally, pending propagation). See B-19. */
+  deleted?: boolean;
+  /** Last version known to be on the server. See lib/syncMerge.ts. */
+  synced?: SyncMark;
 }
 
 // ─── Cloud sync / friends (Supabase) ────────────────────────────────────────
