@@ -8,6 +8,7 @@ import { LayoutChangeEvent, ScrollView, StyleSheet, Text, View } from 'react-nat
 import Svg, { Defs, Image as SvgImage, LinearGradient, Mask, Rect, Stop } from 'react-native-svg';
 import { Touchable } from './Touchable';
 import { ProgressRing } from './ProgressRing';
+import { EV_BADGE_LABELS } from './SetBadge';
 import { hasBoxArt, boxArtUrl } from '../lib/setBoxArt';
 import { setNameFor } from '../lib/setMeta';
 import { COLOR_KEYS, OPTCG_COLORS, colors, fonts } from '../theme';
@@ -97,7 +98,7 @@ export function SetRow({ summary, rarities, onPress }: Props) {
         <View style={s.headRow}>
           <ProgressRing pct={pct} size={40} stroke={4} />
           <View style={{ flex: 1 }}>
-            <Text style={s.code}>{code}</Text>
+            <Text style={s.code}>{EV_BADGE_LABELS[code] ?? code}</Text>
             <Text style={s.title} numberOfLines={1}>{setNameFor(code)}</Text>
           </View>
           <Text style={s.count}>{owned}/{total}</Text>

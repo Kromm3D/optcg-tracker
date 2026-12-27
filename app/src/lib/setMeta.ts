@@ -59,6 +59,11 @@ const SET_NAMES: Record<string, string> = {
   '__ev_store':       'Store Events',
   '__ev_collection':  'Special Collections',
   '__ev_other':       'Other Events',
+  // Sets sin cartas con su propio código: el scraper no puede deducirles nombre.
+  // Es el `get_info` que traen sus variantes en el catálogo.
+  GC01: 'Gift Collection 2023',
+  GC2026: 'Gift Collection -ONE PIECE Heroines',
+  SD01: 'Set Sail Deck Set',
 };
 
 // Fecha de lanzamiento EN (formato DD/MM/YYYY), verificada contra el campo

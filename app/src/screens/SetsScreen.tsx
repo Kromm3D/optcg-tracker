@@ -148,6 +148,12 @@ export function SetsScreen({ navigation }: SetsScreenProps) {
     return { owned, total, pct: total > 0 ? Math.round((owned / total) * 100) : 0 };
   }, [live]);
 
+  // Una tab sin ningún set no se ofrece (hoy PROMO: las promos del catálogo se
+  // reparten por evento en SPECIAL, ver variantSetOf).
+  const visibleTabs = TAB_ORDER.filter((key) =>
+    live.some((sm) => FAMILY_TAB[familyOf(sm.code)] === key),
+  );
+
   // Agrupa los sets de la tab activa por familia, respetando el orden.
   const families = useMemo(() => {
     const byFam = new Map<FamilyKey, SetSummary[]>();
@@ -179,7 +185,7 @@ export function SetsScreen({ navigation }: SetsScreenProps) {
 
       {/* Macro-tabs */}
       <View style={s.tabs}>
-        {TAB_ORDER.map((key) => {
+        {visibleTabs.map((key) => {
           const active = tab === key;
           return (
             <Pressable

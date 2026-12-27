@@ -12,6 +12,7 @@ import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Svg, { Defs, Image as SvgImage, LinearGradient, Mask, Rect, Stop } from 'react-native-svg';
 import { ProgressRing } from './ProgressRing';
+import { EV_BADGE_LABELS } from './SetBadge';
 import { Icon } from './Icon';
 import { hasBoxArt, boxArtUrl } from '../lib/setBoxArt';
 import { COLOR_KEYS, OPTCG_COLORS, colors, fonts, pressedStyle, HIT_SLOP, onScrim } from '../theme';
@@ -139,7 +140,7 @@ export function SetBanner({ setCode, title, date, owned, total, pct, onBack, rar
         <View style={s.contentRow}>
           <ProgressRing pct={pct} size={52} />
           <View style={s.info}>
-            <Text style={s.code}>{setCode}</Text>
+            <Text style={s.code}>{EV_BADGE_LABELS[setCode] ?? setCode}</Text>
             <Text style={s.title} numberOfLines={1}>{title}</Text>
             <Text style={s.count}>{t('set.ownedOfTotal', { owned, total })}</Text>
             {date ? <Text style={s.date}>{date}</Text> : null}
