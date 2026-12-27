@@ -104,6 +104,7 @@ export const es: Record<TKey, string> = {
   'wl.renameAction': 'Renombrar',
   'wl.emptyTitle': 'Wishlist vacía',
   'wl.emptyBody': 'Pulsa + para añadir cartas a esta wishlist.',
+  'wl.missing': 'Esta wishlist ya no existe',
 
   // Settings
   'settings.wishlistDefault': 'Variante por defecto al añadir a wishlist',
@@ -190,6 +191,7 @@ export const es: Record<TKey, string> = {
   // Deck detail
   'deck.empty': 'Mazo vacío',
   'deck.emptyBody': 'Pulsa + para añadir cartas al mazo.',
+  'deck.missing': 'Este mazo ya no existe',
   'deck.rename': 'Renombrar Mazo',
   'deck.renameAction': 'Renombrar',
   'deck.addMissing': 'Añadir faltantes a wishlist',
@@ -502,6 +504,7 @@ export const es: Record<TKey, string> = {
 
   // Generic
   'common.cancel': 'Cancelar',
+  'common.goBack': 'Volver',
   'common.done': 'Hecho',
   'common.save': 'Guardar',
   'common.retry': 'Reintentar',

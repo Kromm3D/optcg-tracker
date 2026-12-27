@@ -103,6 +103,7 @@ export const en = {
   'wl.renameAction': 'Rename',
   'wl.emptyTitle': 'Empty wishlist',
   'wl.emptyBody': 'Tap + to add cards to this wishlist.',
+  'wl.missing': 'This wishlist no longer exists',
 
   // Settings
   'settings.wishlistDefault': 'Default variant when adding to wishlist',
@@ -189,6 +190,7 @@ export const en = {
   // Deck detail
   'deck.empty': 'Empty deck',
   'deck.emptyBody': 'Tap + to add cards to the deck.',
+  'deck.missing': 'This deck no longer exists',
   'deck.rename': 'Rename Deck',
   'deck.renameAction': 'Rename',
   'deck.addMissing': 'Add missing to wishlist',
@@ -501,6 +503,7 @@ export const en = {
 
   // Generic
   'common.cancel': 'Cancel',
+  'common.goBack': 'Go back',
   'common.done': 'Done',
   'common.save': 'Save',
   'common.retry': 'Retry',

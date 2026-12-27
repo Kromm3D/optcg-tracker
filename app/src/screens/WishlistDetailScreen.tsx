@@ -16,6 +16,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { WishlistDetailScreenProps } from '../navigation';
 import { smartGoBack } from '../lib/nav';
+import { MissingItem } from '../components/MissingItem';
 import { colors, fonts, radii, spacing, pressedStyle, HIT_SLOP } from '../theme';
 import { Icon } from '../components/Icon';
 import { DeckCardPile } from '../components/DeckCardPile';
@@ -59,7 +60,7 @@ export function WishlistDetailScreen({ route, navigation }: WishlistDetailScreen
   const { cardWidth: cardW, gap: CARD_GAP } = useCardGrid(columns, { gap: 10, hPadding: spacing.lg });
   const hasCloud = useHasEntitlement('cloud');
 
-  const [wishlist, setWishlist] = useState<Wishlist | null>(null);
+  const [wishlist, setWishlist] = useState<Wishlist | null | undefined>(undefined);
   const [, forceOwned] = useState(0);
   const [showAdd, setShowAdd] = useState(false);
   const [search, setSearch] = useState('');
@@ -119,6 +120,10 @@ export function WishlistDetailScreen({ route, navigation }: WishlistDetailScreen
     await renameWishlist(wishlistId, newName);
     setRenaming(false);
   }, [wishlistId, newName]);
+
+  if (wishlist === null) {
+    return <MissingItem messageKey="wl.missing" onBack={() => smartGoBack(navigation)} />;
+  }
 
   if (!wishlist) {
     return (
