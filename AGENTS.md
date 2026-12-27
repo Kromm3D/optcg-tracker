@@ -60,7 +60,8 @@ y `add_entitlements_table`.
   OP18 y EB05). CI diario que abre PR; nunca empuja a `main` ni commitea fotos.
 - `app/src/data/index.json` está en `.gitignore`; los scripts de npm lo copian solos (`sync-data`).
 - **Actualización remota** (`lib/remoteIndex.ts`): compara `meta.json` del CDN y ofrece lo nuevo con un
-  aviso en Home. Nunca se aplica sin aceptar; una vez aceptado, sobrevive al reinicio.
+  aviso en Home. Nunca se aplica sin aceptar; una vez aceptado, sobrevive al reinicio. En móvil se guarda en
+  `remote-index.json` (documentos); en web se vuelve a bajar al arrancar.
 - **Precios** (`lib/prices.ts`, `remotePrices.ts`): vienen de CardTrader (2026-08-13, ~3200 con precio) y
   se refrescan por CDN. Sin precio propio se estima por rareza; una paralela nunca hereda el de la base.
   El job de CI necesita el secreto `CARDTRADER_API_TOKEN` (cuenta en EUR); sin él no hace nada.
