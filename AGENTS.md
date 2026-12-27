@@ -12,10 +12,10 @@
 ## 1. Antes de tocar nada
 
 ### Dónde está el trabajo (2026-12-27)
-- **Todo está en `main-aihyvf`**, que contiene `origin/main` (rediseño Hot Pink Night) y los commits que
-  solo existían en local. Pendiente de revisión manual de Eloi y de fusionar en `main`.
-- **Hasta que llegue a `main`, el repo público sigue sirviendo 4672 fotos de carta (~317 MB)** y el
-  workflow viejo sigue activo. Eloi decidió no reescribir el historial.
+- **Todo está en `main`**, unido en un solo commit (squash). **Falta la revisión manual de Eloi en un móvil.**
+- Por el squash, git no ve como fusionadas las ramas de la tabla, aunque su contenido está dentro. Se
+  pueden borrar. No volver a fusionarlas.
+- El repo ya no sirve fotos de carta en `main`; siguen en el historial, que Eloi decidió no reescribir.
 - `scripts/models/` y `scripts/real-photos/` (material del escáner, con fotos personales) están en
   `.gitignore`: el repo es público, no añadirlos nunca.
 
@@ -23,9 +23,9 @@
 
 | Rama | Estado |
 |---|---|
-| `origin/claude/busy-babbage-05u4ck`, `origin/claude/determined-cori-g9w9ap`, `origin/fix/qa-sync-tombstones-trade`, `origin/price-tracking`, `origin/feature/scan-action-modes` | Integradas en `main-aihyvf`. Se pueden borrar cuando esté en `main` |
+| `origin/claude/busy-babbage-05u4ck`, `origin/claude/determined-cori-g9w9ap`, `origin/fix/qa-sync-tombstones-trade`, `origin/price-tracking`, `origin/feature/scan-action-modes` | Integradas en `main` |
 | `origin/data/catalog-refresh` (PR #5) | **No mergear**: trae fotos de carta. Sus datos ya están, regenerados con el scraper actual. Cerrar el PR |
-| `origin/feature/wishlist-acquired`, `origin/feature/scanner-embeddings`, `origin/feature/image-download-throughput`, `origin/chore/web-launch-pending` | Integradas en `main-aihyvf` (2026-12-27) |
+| `origin/feature/wishlist-acquired`, `origin/feature/scanner-embeddings`, `origin/feature/image-download-throughput`, `origin/chore/web-launch-pending` | Integradas en `main` |
 | `origin/wip/scanner-foil-regionseg` | Cerrada: solo entraron los bancos de prueba. La detección por región se descartó con mediciones (B-16) |
 
 ### Migraciones pendientes en producción, en este orden

@@ -1,14 +1,12 @@
 # Web — lo que queda para publicarla
 
-> Creado el 2026-10-17 al cerrar `feature/web-mvp`. Ya está en `main` local,
-> **sin subir a GitHub** (revisado el 2026-12-25). Esto es una lista de trabajo, no un diario: el
+> Creado el 2026-10-17 al cerrar `feature/web-mvp`. Ya está en `main` (2026-12-27). Esto es una lista de trabajo, no un diario: el
 > detalle de lo ya hecho/verificado está en `docs/DIARY.md` (entradas 2026-10-04 y
 > 2026-10-17) y la guía de pasos manuales en `docs/WEB_DEPLOY.md`.
 
 ## 1. Solo puede hacerlo Eloi (cuentas/paneles externos)
 
-- [ ] **Antes de nada, unir y subir `main`:** local y GitHub han divergido (`AGENTS.md` §1).
-      Cloudflare Pages construye desde GitHub, que aún no tiene la web.
+- [x] **Unir y subir `main`** (2026-12-27).
 - [ ] **R2:** crear el bucket, subir `web-images/` (`python scripts/build_web_images.py`
       ya la generó: 4672 variantes, ~230 MB), dominio público propio y regla WAF
       anti-hotlink. Poner la URL en `WEB_IMAGES_BASE_URL` (`app/src/config.ts`).
@@ -28,8 +26,7 @@
 
 ## 2. Puede hacerse en código
 
-- [ ] **B-20, antes de publicar:** los costes de compra de una colección pública los puede leer
-      cualquiera que se registre (`AGENTS.md` §3).
+- [ ] **B-20, antes de publicar:** aplicar las migraciones pendientes (`AGENTS.md` §1).
 - [ ] **`npm audit --omit=dev`:** 43 avisos (1 crítico `shell-quote`, 26 altos).
       Casi todos son de las herramientas de Expo/Metro. Falta **confirmar que ninguno
       llega al bundle web** (`npm ls shell-quote`, mirar `dist/`) y decidir si se
