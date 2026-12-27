@@ -3,14 +3,13 @@
 # Por qué existe: `data/index.json` y `data/prices.json` se sirven por jsDelivr
 # desde este repo, así que hasta ahora un set nuevo o un precio movido exigían
 # que alguien se acordase de correr los scripts a mano. Este workflow lo hace
-# solo y abre un PR — nunca empuja a `main` directamente, porque los datos
-# scrapeados pueden salir mal (un cambio de HTML en origen, Cloudflare) y eso
-# debe verse en un diff antes de llegar a los usuarios.
+# solo.
 #
-# Dos jobs deliberadamente separados: el catálogo se scrapea del sitio oficial
-# y es fiable; los precios van contra Cardmarket, que tiene Cloudflare delante
-# y puede bloquear a un runner de CI. Que fallen los precios no debe impedir
-# que entre un set nuevo.
+# Dos jobs deliberadamente separados, cada uno con su PR (ninguno empuja a
+# `main`): el catálogo se scrapea del sitio oficial y los precios vienen de la
+# API de CardTrader (secreto CARDTRADER_API_TOKEN; sin él el job de precios no
+# hace nada). Que fallen los precios no debe impedir que entre un set nuevo.
+# Los precios llegan a la app cuando se mergea su PR (lib/remotePrices.ts).
 
 name: Refresh card data
 
@@ -54,16 +53,14 @@ jobs:
         # Olvidar esta copia es el error clásico de este pipeline.
         run: cp data/index.json app/src/data/index.json
 
-      - name: Download images for any new cards
-        # Sin esto un set nuevo entra en el catálogo pero se ve con el hueco del
-        # CDN, y sobre todo NO SE PUEDE ESCANEAR: build_hashes necesita el
-        # fichero local. Salta las que ya existen, así que en una semana normal
-        # (sin set nuevo) no descarga nada y termina en segundos.
-        run: python scripts/build_card_database.py --images-only
-
-      - name: Hash the new images
-        # Incremental: reutiliza los ~4600 hashes ya calculados y sólo procesa
-        # los que faltan. Un set nuevo son ~120 imágenes, no el catálogo entero.
+      - name: Hash the new cards
+        # No commiteamos ninguna imagen de carta (riesgo de copyright): la app
+        # las pide directamente al sitio oficial. Esto solo descarga cada
+        # imagen NUEVA en memoria (nunca a disco) para calcular su hash y
+        # guardarlo en hashes.json — sin lo cual un set nuevo no se podría
+        # escanear. Incremental: reutiliza los ~4600 hashes ya calculados y
+        # solo procesa los que faltan. Un set nuevo son ~120 descargas
+        # temporales, no el catálogo entero.
         run: python scripts/build_card_database.py --hashes-only --only-missing
 
       - name: Verify the catalog did not shrink or empty out
@@ -122,8 +119,6 @@ jobs:
               if git diff --quiet -- "$f"; then st='sin cambios'; else st='**modificado**'; fi
               echo "| \`$f\` | $st |"
             done
-            new_imgs=$(git status --porcelain images | grep -c '^??' || true)
-            echo "| imágenes nuevas | $new_imgs |"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Open PR if the catalog moved
@@ -150,12 +145,16 @@ jobs:
             app/src/data/index.json
             app/src/data/meta.json
             app/src/data/hashes.json
-            images
+            data/boxArt.json
+            app/src/data/boxArt.json
+            images/boxart
 
   prices:
-    name: Prices (Cardmarket, best effort)
+    name: Prices (CardTrader)
     runs-on: ubuntu-latest
     if: ${{ github.event_name == 'schedule' || inputs.prices }}
+    env:
+      HAS_CARDTRADER_TOKEN: ${{ secrets.CARDTRADER_API_TOKEN != '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -168,16 +167,36 @@ jobs:
           pip install requests cloudscraper beautifulsoup4 playwright
           playwright install --with-deps chromium
 
-      - name: Scrape Cardmarket
-        # --browser usa Playwright para pasar el desafío de Cloudflare. Aun así
-        # un runner de CI tiene bastantes papeletas de que lo bloqueen: por eso
-        # el paso es `continue-on-error` y hay una verificación explícita
-        # después. Un prices.json vacío merecido nunca debe llegar a un PR.
+      - name: Warn if the CardTrader token is missing
+        if: env.HAS_CARDTRADER_TOKEN != 'true'
+        run: echo '::warning::Falta el secreto CARDTRADER_API_TOKEN, no se refrescan precios.'
+
+      - name: Scrape Cardmarket product URLs (best effort)
+        if: env.HAS_CARDTRADER_TOKEN == 'true'
+        # Solo aporta product_url (el link "Ver en Cardmarket" de la app) —
+        # CardTrader no da un product_url fiable por listado individual, así
+        # que se conserva este paso aunque el precio ya no venga de aquí.
+        # continue-on-error porque Cardmarket bloquea a Cloudflare casi
+        # siempre a un runner de CI; los precios de verdad NO dependen de
+        # este paso, ver el siguiente.
         continue-on-error: true
         run: python scripts/build_prices.py --browser --all
 
+      - name: Fetch CardTrader prices (marketplace API)
+        if: env.HAS_CARDTRADER_TOKEN == 'true'
+        # CardTrader expone el codigo impreso de cada carta directamente en
+        # cada listado (`properties_hash.collector_number`), asi que el
+        # matching es mucho mas directo que el feed bulk de Cardmarket que
+        # usaba antes este job (build_prices_bulk.py, aun en el repo por si
+        # hace falta volver atras). Ver scripts/build_prices_cardtrader.py
+        # para el detalle del matching y la agregacion de precio.
+        env:
+          CARDTRADER_API_TOKEN: ${{ secrets.CARDTRADER_API_TOKEN }}
+        run: python scripts/build_prices_cardtrader.py --write
+
       - name: Verify the scrape produced something usable
         id: verify
+        if: env.HAS_CARDTRADER_TOKEN == 'true'
         run: |
           python - <<'PY'
           import json, pathlib, sys
@@ -187,15 +206,12 @@ jobs:
           entries = json.loads(p.read_text(encoding='utf-8')).get('prices', {})
           priced = [e for e in entries.values() if e.get('low') or e.get('trend')]
           print(f'{len(entries)} entradas, {len(priced)} con precio')
-          # Umbral defensivo: el catálogo tiene ~4600 variantes. Si salen
-          # cuatro gatos, Cloudflare ganó y no queremos pisar el fichero bueno.
-          if len(entries) < 500:
-              print('Muy pocas entradas — se descarta el resultado'); sys.exit(1)
-          # Y se exige que la mayoría traiga precio: un scrape que devuelve
-          # todas las URLs pero ningún importe significa que el listado cambió
-          # de maquetación, no que las cartas no valgan nada.
-          if len(priced) < len(entries) * 0.5:
-              print('Demasiadas entradas sin precio — se descarta el resultado'); sys.exit(1)
+          # Umbral defensivo: la API de CardTrader cubre de forma fiable el
+          # print base (Normal+Parallel) de la inmensa mayoría de códigos —
+          # sobre 3200 en la primera prueba manual. Si cae muy por debajo,
+          # algo se rompió (token caducado, cambio de esquema en la API...).
+          if len(priced) < 2000:
+              print('Muy pocas entradas con precio — se descarta el resultado'); sys.exit(1)
           PY
 
       - name: Open PR if prices moved
@@ -203,13 +219,13 @@ jobs:
         uses: peter-evans/create-pull-request@v6
         with:
           branch: data/price-refresh
-          commit-message: 'chore(data): refresh Cardmarket prices'
-          title: 'chore(data): refresh Cardmarket prices'
+          commit-message: 'chore(data): refresh card prices'
+          title: 'chore(data): refresh card prices'
           body: |
-            Refresco automático de precios desde Cardmarket.
+            Refresco automático de precios desde la API de CardTrader.
 
-            Al mergear esto, `lib/priceHistory.ts` toma el fichero anterior como
-            referencia y los deltas de precio de las tiles pasan a ser reales.
+            Al mergear esto, la app los descarga del CDN y `lib/priceHistory.ts`
+            toma la publicación anterior como referencia de los deltas.
           add-paths: |
             data/prices.json
             app/src/data/prices.json

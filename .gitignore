@@ -38,3 +38,12 @@ metro.log
 app/metro.log
 screen.png
 *.screenshot.png
+web_run.log
+
+# Web image copies (uploaded to R2 by hand, never committed)
+web-images/
+supabase/.temp/
+
+# Material local del spike del escáner (modelos, cachés y fotos personales)
+scripts/models/
+scripts/real-photos/

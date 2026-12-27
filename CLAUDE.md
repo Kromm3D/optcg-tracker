@@ -4,39 +4,36 @@
 > Read this top-to-bottom before doing anything else.
 
 **HoroHoro.tcg** is a mobile app for the **One Piece Trading Card Game**: track your
-collection, build decks, manage wishlists, and scan cards with on-device OCR.
+collection, build decks, manage wishlists, and scan cards by their artwork, on-device.
 It's an **Expo / React Native + TypeScript** app backed by a **Python scraper**
-that builds the card database from the official card list.
+that builds the card database from the official card list, plus an **optional
+Supabase backend** (accounts, sync, friends). There is also a web build.
 
 ---
 
-## 0. The Three Workflow Rules (non-negotiable)
+## 0. The Four Workflow Rules (non-negotiable)
 
 These govern *how* you work in this repo, not just *what* you build. Follow them
 on every session.
 
 ### Rule 1 — State Management & Memory (`AGENTS.md`)
 
-`AGENTS.md` (repo root) is the **persistent developer diary** across sessions.
-It is the single source of truth for project state that lives outside the code.
+`AGENTS.md` (repo root) holds the **current state of the project** that lives
+outside the code. `docs/DIARY.md` holds the **history**: why things were done,
+measurements, rejected alternatives.
 
-You must keep it current. It contains, at minimum:
-
-- **Implemented features** — what exists and works, with a one-line description.
-- **Workflow applied** — the approach/decisions taken for non-trivial features
-  (why this way, what alternatives were rejected).
-- **Known bugs** — open defects, with repro notes and suspected cause if known.
-- **QoL / future improvements** — backlog of nice-to-haves and tech debt.
+`AGENTS.md` contains, at minimum: uncommitted work and unmerged branches, what
+exists today, open bugs, and the backlog.
 
 Protocol:
 
-- **Read** `AGENTS.md` at the **start of every session** to restore context.
-- **Write** to `AGENTS.md` at the **end of every feature** (and whenever you
-  discover a bug or land a meaningful change). Move items between sections as
-  their status changes — bugs that get fixed move to "implemented"; new ideas
-  go to "QoL".
-- If `AGENTS.md` does not exist yet, **create it** on the first session and
-  seed it from the current state of the code.
+- **Read** `AGENTS.md` at the **start of every session**. Do **not** read
+  `docs/DIARY.md` in full; search it by keyword, file or bug id (`B-14`).
+- At the **end of every feature** (or when you find a bug):
+  - **Update `AGENTS.md` in place.** Rewrite what is no longer true instead of
+    adding a dated entry on top. Remove fixed bugs. Keep it under ~20 KB.
+  - **Add a dated entry at the top of `docs/DIARY.md`** with the reasoning,
+    what was verified and what was not.
 
 ### Rule 2 — Initialization & Pre-flight Checks
 
@@ -45,7 +42,7 @@ Before writing **any** new feature, in this order:
 1. **Read `AGENTS.md`** to restore context (Rule 1).
 2. **Review current project state** — `git status`, `git log --oneline -10`,
    and the relevant files for the area you're about to touch.
-3. **Spot bugs first.** Scan recent changes and the "Known bugs" section of
+3. **Spot bugs first.** Scan recent changes and the "Bugs abiertos" section of
    `AGENTS.md` for regressions, errors, or unresolved issues. Surface anything
    you find **before** starting new work — don't build on top of a known break.
 4. Run `npm run typecheck` (from `app/`) when entering an unfamiliar state, so
@@ -64,6 +61,33 @@ Before writing **any** new feature, in this order:
 - Commit messages: imperative summary, scope prefix where useful
   (`feat:`, `fix:`, `chore:`). End with the Co-Authored-By trailer.
 
+### Rule 4 — Autonomous work: no confirmation step
+
+Eloi wants autonomous work, with no approval step (2026-12-25). The main session
+orchestrates: it plans, decides, delegates to subagents when work is truly
+parallel, verifies, and reports **once, at the end**. Never end with "shall I
+continue?" and never stop halfway to wait for a "sí".
+
+**Do without asking:**
+
+- Reading, diagnosing, typecheck, evals, local builds, and editing this repo.
+- Choosing between reasonable options: take the simplest one that is easy to
+  undo and record the reason in `docs/DIARY.md`.
+- Follow-up steps the task clearly implies, including changes to real services
+  when the task is about them, they can be undone and they lose no data. Check
+  the state before and after, and report it.
+
+**Never block on these. Park them, finish everything else, and list them at the
+end as "te toca a ti", ready to run:**
+
+- Push, merge to `main`, or rewriting history. Commits still follow Rule 3.
+- Deleting data or work that cannot be recovered.
+- Spending money, creating accounts, handling credentials, messaging people.
+- Making something public, or changing product, legal or design direction.
+
+Parked is not approved: neither a subagent nor this rule stands in for Eloi's
+own answer on those items.
+
 ---
 
 ## 1. Quick Reference — Commands
@@ -74,16 +98,25 @@ All app commands run from the **`app/`** directory.
 # --- App (from app/) ---
 npm install            # install deps
 npm start              # expo start (QR for Expo Go / dev build)
-npm run android        # expo run:android — REQUIRED for OCR (native ML Kit module)
+npm run android        # expo run:android — REQUIRED for the scanner (native modules)
 npm run ios            # expo run:ios
-npm run web            # expo start --web
+npm run web            # expo start --web (first render takes ~40 s)
+npm run build:web      # static web export -> app/dist (see docs/WEB_DEPLOY.md)
 npm run typecheck      # tsc --noEmit  ← run this before declaring work done
 
 # --- Data pipeline (from repo root) ---
-pip install requests beautifulsoup4
+pip install requests beautifulsoup4 pillow imagehash
 python scripts/build_card_database.py --index-only   # fast: metadata only -> data/index.json
-python scripts/build_card_database.py                # full: also downloads missing images
-python scripts/compress_images.py                    # compress images/ (jpg)
+python scripts/build_card_database.py                # index + hashes.json (card images are
+                                                       # hashed in memory, never written to
+                                                       # the repo — see lib/imageStore.ts in app/)
+python scripts/build_card_database.py --hashes-only --only-missing   # what CI runs daily
+cp data/index.json app/src/data/index.json           # gitignored copy that Metro bundles;
+                                                       # npm start/web/android do it for you
+python scripts/build_prices.py --browser             # Cardmarket prices (blocked from CI)
+python scripts/build_web_images.py                   # web-only card art -> web-images/ (gitignored)
+python scripts/compress_images.py                    # legacy: only relevant to the old
+                                                       # committed-card-images pipeline
 ```
 
 There is **no test runner and no linter** configured. `npm run typecheck` is the
@@ -98,29 +131,43 @@ primary automated gate — treat a clean typecheck as the bar for "done".
 ```
 .
 ├── CLAUDE.md                     # this file
-├── AGENTS.md                     # developer diary (Rule 1) — create/maintain
+├── AGENTS.md                     # current project state (Rule 1) — read first
+├── PRODUCT.md / DESIGN.md        # product intent / visual system
 ├── README.md                     # data-pipeline docs (Spanish)
+├── docs/                         # DIARY.md (history), web deploy, mulligan, scanner
+├── .github/workflows/            # refresh-data.yml: daily catalog refresh, opens a PR
+├── supabase/                     # migrations + local config for two-user testing
 ├── scripts/
-│   ├── build_card_database.py    # scrapes official site -> data/index.json + images/
-│   └── compress_images.py
+│   ├── build_card_database.py    # scrapes official site -> data/index.json + hashes.json
+│   │                              # (+ images/boxart/, set covers only — no card art)
+│   ├── build_prices.py           # Cardmarket prices -> data/prices.json
+│   ├── build_web_images.py       # medium-size card art for the web build (R2)
+│   ├── eval_*.py                 # offline scanner benchmarks
+│   └── compress_images.py        # legacy, old committed-card-images pipeline only
 ├── data/
 │   ├── index.json                # the card database the app consumes
+│   ├── meta.json                 # small version file the app polls for updates
+│   ├── hashes.json / prices.json / boxArt.json
 │   └── index.example.json
-├── images/<SET>/<CODE>[_pN].jpg  # card art + variants (served via CDN)
+├── images/boxart/<SET>[.<v>].webp # set box art only — NOT individual card art
+│                                  # (card art is never committed here; the app
+│                                  # fetches it from image_source and persists
+│                                  # it locally — see lib/imageStore.ts)
 └── app/                          # the Expo / React Native app
-    ├── App.tsx                   # entry: NavigationContainer + stack + tabs
+    ├── index.js                  # entry point: reads the theme, then requires App
+    ├── App.tsx                   # root: NavigationContainer + stack + tabs
     ├── app.json                  # Expo config (name: HoroHoro.tcg)
     ├── metro.config.js           # watchFolders extended to read ../data
     └── src/
-        ├── config.ts             # GitHub user/repo + CDN settings
+        ├── config.ts             # GitHub/CDN, web images and Supabase settings
         ├── types.ts              # Card, Variant, CollectionItem, Wishlist…
         ├── navigation.ts         # route param types
-        ├── theme.ts              # colors + fonts (dark theme)
+        ├── theme.ts              # colors + fonts (dark and light themes)
         ├── data/
         │   ├── index.json        # card DB loaded by the app
         │   └── loadIndex.ts      # CARDS / CARD_LIST / INDEX_META
         ├── i18n/{en,es}.ts       # translation dictionaries (TKey type from en.ts)
-        ├── lib/                  # logic: collection, decks, wishlists, ocr, images, filters, prices…
+        ├── lib/                  # logic: collection, decks, wishlists, scanner, images, sync, prices…
         ├── components/           # CardThumb, CardRow, FilterSheet, sheets/modals…
         └── screens/              # one file per screen (see navigation below)
 ```
@@ -128,9 +175,13 @@ primary automated gate — treat a clean typecheck as the bar for "done".
 ### Navigation (see `App.tsx` + `navigation.ts`)
 
 - **Root native stack:** `Tabs`, `Detail` (modal), `Sets`, `SetDetail`,
-  `DeckDetail`, `Scan` (modal), `Settings`, `WishlistDetail`.
-- **Bottom tabs:** `Home`, `Browse`, `Binder`, `Decks` — with a floating center
-  **Scan FAB** that pushes the `Scan` route.
+  `DeckDetail`, `Mulligan`, `Scan` (modal), `Settings`, `WishlistDetail`,
+  `Account`, `Friends`, `FriendProfile`, `PublicBinder`.
+- **Bottom tabs:** `Home`, `Browse` (labelled "Cards"), `Binder`, `Decks`,
+  `Profile`. The bar is one global overlay, hidden only on `Detail` and `Scan`.
+  There is **no Scan FAB**: scanning opens from buttons inside the screens.
+- `ProfileOnboardingScreen` is a first-run gate rendered outside the navigator.
+- Only `PublicBinder` (`/u/:username`) and `Detail` (`/card/:code`) have URLs.
 - Route params are typed in `navigation.ts`. When adding a screen: add it to
   `RootStackParamList`/`TabParamList`, register it in `App.tsx`, and export its
   `…ScreenProps` type.
@@ -142,16 +193,16 @@ primary automated gate — treat a clean typecheck as the bar for "done".
   `label`, and image fields.
 - **Variant identity is `` `${code}${suffix}` ``** — this composite key is used
   everywhere (collection, wishlists). `suffix === ""` is the base variant.
-- The OCR reads only the printed code; the user disambiguates variants visually
-  via thumbnails. Keep that flow intact: code → all variants → user picks one.
+- The scanner matches **artwork**, so it cannot always tell apart variants that
+  share it. Keep the flow intact: scan → candidates → user confirms the variant.
 
 ---
 
 ## 3. Conventions & Gotchas
 
 **Persistence (AsyncStorage).** `lib/collection.ts`, `lib/wishlists.ts`,
-`lib/settings.ts`, `lib/decks.ts` follow the same pattern: a single JSON record
-under a **versioned key** (e.g. `optcg.collection.v1`), an in-memory `cache`, and
+`lib/settings.ts`, `lib/decks.ts` (and the smaller stores) follow the same pattern: a single JSON record
+under a **versioned key** (e.g. `optcg.collection.v4`; current keys are listed in `AGENTS.md` §2), an in-memory `cache`, and
 a **listener set** with a `subscribe()` for re-rendering. When you change a
 stored shape, **bump the key version** and handle migration — don't silently
 break existing users' data.
@@ -161,20 +212,50 @@ break existing users' data.
 `src/i18n/en.ts` and `src/i18n/es.ts`. `en.ts` defines the `TKey` union and is
 the fallback. Language is persisted in `settings.ts` (single source of truth).
 
-**Images & CDN (`config.ts`, `lib/images.ts`, `components/CachedImage.tsx`).**
-Images are served from **jsDelivr** pointing at the public GitHub repo
-(`GITHUB_USER`/`GITHUB_REPO`@`GITHUB_BRANCH`). When `CDN_AVAILABLE` is true the
-primary source is the compressed `.jpg` on the CDN, with automatic fallback to
-`image_source` (the official site) on 403/404. The `images/` folder must be
-committed/pushed for the CDN to resolve. jsDelivr 403s on very large repos
-(~50 MB) — if that happens, split images into their own repo/Release and adjust
-`IMAGE_BASE_URL`.
+**Card art (`lib/imageStore.ts`, `lib/images.ts`, `components/CachedImage.tsx`).**
+**Exception (web only, decided 2026-10-04, see docs/DIARY.md):** the browser can't
+hotlink the official site (CORP same-site), so the web build serves a medium-size
+(~400 px) copy from a Cloudflare R2 bucket (`WEB_IMAGES_BASE_URL` in `config.ts`,
+generated by `scripts/build_web_images.py`, never committed). Kill switch:
+`WEB_IMAGES_ENABLED`. The mobile app still follows the rule below.
 
-**OCR only runs in a custom dev build.** `lib/ocr.ts` lazily `require()`s
-`@react-native-ml-kit/text-recognition`, which **does not exist in Expo Go**.
-It degrades to a no-op there. To actually test scanning you must
-`npm run android` (prebuild). `isOcrAvailable()` gates the feature; keep that
-graceful-degradation contract.
+Card art is **never** (on mobile) served from our own CDN (copyright — we'd be
+redistributing Bandai's art from infrastructure we control). `resolveImageUris()`
+resolves to a locally-persisted file (`Paths.document/cards/<SET>/…`, via
+`expo-file-system`) if the user already downloaded it, otherwise straight to
+`image_source` (the official site). Settings' "Offline image pack"
+(`lib/imagePrefetch.ts`) downloads the full catalog once, atomically and
+resumably, into that same local store.
+
+**Box art & data — CDN (`config.ts`, `lib/setBoxArt.ts`).** Set box art
+(`images/boxart/`, 32 files — a *set's own* cover art, not per-card art) and
+`data/index.json`/`meta.json`/`hashes.json` (text, no copyright) still come
+from **jsDelivr** pointing at the public GitHub repo
+(`GITHUB_USER`/`GITHUB_REPO`@`GITHUB_BRANCH`), gated by `CDN_AVAILABLE`. Box
+art is kept there deliberately: the official site removes a set's product page
+once it's no longer for sale, so our copy is the only surviving source for
+older sets. Bump the version in the **file name** when replacing one: jsDelivr
+ignores query strings when caching.
+
+**The scanner needs a custom dev build. There is no OCR.** `lib/cardDetect.ts`
+(OpenCV: find and rectify the card) → `lib/phash.ts` (hash of the illustration)
+→ `lib/cardMatch.ts` (nearest hash) → `lib/scanVote.ts` (consensus and
+confidence floor). The native modules (`react-native-vision-camera`,
+`react-native-fast-opencv`, `react-native-worklets-core`) don't exist in Expo Go
+or web: `isCardDetectAvailable()` gates them and `.web.ts(x)` stubs keep them out
+of the web bundle. Keep that contract. `ART_CROP` and the hash algorithm must
+match `scripts/build_card_database.py` exactly; if either changes, regenerate
+`hashes.json`. Read B-14 and B-16 in `AGENTS.md` before tuning anything.
+
+**Supabase is optional (`lib/supabase.ts`, `auth.ts`, `sync.ts`, `friends.ts`).**
+The app must keep working offline with no account. Sync is local-first,
+last-write-wins by `updatedAt`. Stores call `notifyLocalChange()` (`syncBus.ts`);
+they never import `sync.ts`. Only the publishable key goes in `config.ts`, never
+`service_role` or an `sbp_…` token. Schema changes are new files in
+`supabase/migrations/`, with RLS on every table.
+
+**The user profile hides UI, never data** (`settings.ts`). Gate advanced features
+with `isFeatureEnabled()`, but keep recording their data in both profiles.
 
 **The card DB and Metro.** The app reads the card index via
 `src/data/loadIndex.ts`. `metro.config.js` extends `watchFolders` to the repo
@@ -182,16 +263,19 @@ root so `../data` is resolvable. The JSON is imported with `@ts-ignore` to avoid
 tsc inferring the enormous literal type — keep that. The DB is generated by
 `scripts/build_card_database.py`; don't hand-edit `index.json`.
 
-**Theme & fonts (`theme.ts`, `App.tsx`).** Dark UI. Display font = **Sora**,
+**Theme & fonts (`theme.ts`, `App.tsx`).** Two themes, dark (default) and light;
+switching needs an app restart because styles are evaluated once at import.
+Display font = **Bricolage Grotesque**,
 UI font = **Manrope** (loaded via `useFonts`). Use `colors` and `fonts` from
-`theme.ts`; don't hardcode hex values or font names in components.
+`theme.ts`; don't hardcode hex values or font names in components. Text on an
+`accent` fill uses `onAccent`, never white.
 
 **Comment language.** The codebase mixes Spanish and English comments
 (the user is Spanish-speaking). **Match the language and style of the file you're
 editing** rather than rewriting existing comments.
 
-**New Architecture is disabled** (`newArchEnabled: false` in `app.json`) — keep
-native deps compatible with the old architecture unless we deliberately migrate.
+**New Architecture is ON.** React Native ≥ 0.82 has no opt-out (we are on 0.85).
+Check that new native deps support it. See B-18 in `AGENTS.md`.
 
 ---
 
@@ -202,5 +286,5 @@ A feature is done when **all** of the following hold:
 1. `npm run typecheck` passes clean.
 2. UI strings are in `en.ts` + `es.ts`; no hardcoded text or colors.
 3. The user has **manually reviewed** the behavior and agrees it works.
-4. `AGENTS.md` is updated (feature documented; bugs/QoL moved as appropriate).
+4. `AGENTS.md` reflects the new state and `docs/DIARY.md` has the dated entry.
 5. A commit has been made (per Rule 3) — and only then do we discuss what's next.

@@ -1,8 +1,8 @@
 // SettingsScreen — language, set-completion mode, playset size, grid columns.
 // All controls read/write lib/settings.ts; the i18n layer re-renders on change.
 
-import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Alert, Platform, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { SettingsScreenProps } from '../navigation';
 import { smartGoBack } from '../lib/nav';
@@ -47,9 +47,35 @@ const FEATURE_ROWS: Array<{ key: FeatureKey; label: TKey }> = [
 ];
 import {
   prefetchAllImages,
-  type PrefetchCancel,
-  type PrefetchProgress,
+  cancelPrefetch,
+  deleteImagePack,
+  getLastFailed,
+  getPauseReason,
+  getPrefetchProgress,
+  isPrefetching,
+  subscribe as subPrefetch,
+  type PauseReason,
 } from '../lib/imagePrefetch';
+import { localImageBytes, localImageCount, subscribe as subImageStore } from '../lib/imageStore';
+import { buildCollectionCsv } from '../lib/exportCsv';
+import { listCollection } from '../lib/collection';
+import { useHasEntitlement } from '../lib/entitlements';
+import { CloudLockedTeaser } from '../components/CloudLockedTeaser';
+import { PREMIUM_ENABLED } from '../config';
+
+const PAUSE_TEXT: Record<PauseReason, TKey> = {
+  network: 'offline.pausedNetwork',
+  server: 'offline.pausedServer',
+  storage: 'offline.pausedStorage',
+};
+
+/** 850 KB, 320 MB, 1.6 GB (1,6 GB en español). */
+function formatBytes(bytes: number, language: Language): string {
+  if (bytes < 1e6) return `${Math.round(bytes / 1e3)} KB`;
+  if (bytes < 1e9) return `${Math.round(bytes / 1e6)} MB`;
+  const gb = (bytes / 1e9).toFixed(1);
+  return `${language === 'es' ? gb.replace('.', ',') : gb} GB`;
+}
 
 export function SettingsScreen({ navigation }: SettingsScreenProps) {
   const t = useT();
@@ -72,26 +98,102 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
     toast({ message: t('settings.themeRestartNotice') });
   };
 
-  const [dlProgress, setDlProgress] = useState<PrefetchProgress | null>(null);
-  const cancelRef = useRef<PrefetchCancel>({ cancelled: false });
-  const downloading = dlProgress !== null;
+  // El estado de la descarga vive en lib/imagePrefetch.ts, no aquí: si el
+  // usuario sale de Ajustes y vuelve, sigue viendo el progreso real en vez de
+  // un botón "Reanudar" que arrancaría una segunda descarga.
+  const [, forceStoreTick] = useState(0);
+  useEffect(() => subImageStore(() => forceStoreTick((n) => n + 1)), []);
+  const [, forcePrefetchTick] = useState(0);
+  useEffect(() => subPrefetch(() => forcePrefetchTick((n) => n + 1)), []);
+  const dlProgress = getPrefetchProgress();
+  const downloading = isPrefetching();
+  const lastFailed = getLastFailed();
+  const pauseReason = getPauseReason();
+
+  const hasUnlocks = useHasEntitlement('unlocks');
+  const [exportingCsv, setExportingCsv] = useState(false);
+
+  async function exportCollectionCsv() {
+    setExportingCsv(true);
+    try {
+      const items = await listCollection();
+      const csv = buildCollectionCsv(items);
+      if (!csv || items.every((it) => it.count <= 0)) {
+        toast({ message: t('settings.exportEmpty') });
+        return;
+      }
+      if (Platform.OS === 'web') {
+        const clip = (globalThis as { navigator?: { clipboard?: { writeText(t: string): Promise<void> } } }).navigator?.clipboard;
+        if (clip) {
+          await clip.writeText(csv);
+          toast({ message: t('deck.copied') });
+        }
+      } else {
+        await Share.share({ message: csv });
+      }
+    } catch (e) {
+      console.warn('[settings] export failed:', e);
+    } finally {
+      setExportingCsv(false);
+    }
+  }
 
   async function startDownload() {
-    cancelRef.current = { cancelled: false };
-    setDlProgress({ done: 0, total: 0 });
-    await setImagesDownloaded(false);
-    const completed = await prefetchAllImages(
-      (p) => setDlProgress(p),
-      cancelRef.current,
-    );
-    setDlProgress(null);
+    // Si ya hay una descarga en curso, prefetchAllImages devuelve esa misma.
+    const completed = await prefetchAllImages();
+    // Recorrió todo el pack: se marca como descargado aunque algún fichero
+    // fallara (el aviso de fallos se enseña igualmente).
     if (completed) await setImagesDownloaded(true);
   }
 
   function cancelDownload() {
-    cancelRef.current.cancelled = true;
-    setDlProgress(null);
+    cancelPrefetch();
   }
+
+  function deletePack() {
+    const size = formatBytes(localImageBytes(), settings.language);
+    Alert.alert(t('offline.deleteConfirm', { size }), undefined, [
+      { text: t('common.cancel'), style: 'cancel' },
+      {
+        text: t('common.delete'),
+        style: 'destructive',
+        onPress: async () => {
+          await deleteImagePack();
+          await setImagesDownloaded(false);
+        },
+      },
+    ]);
+  }
+
+  const stored = localImageCount();
+  const storedSize = formatBytes(localImageBytes(), settings.language);
+
+  /** "210 KB/s · quedan unos 1 h 50 min" */
+  function speedLine(speed: number | null, eta: number | null): string {
+    if (speed === null) return t('offline.measuring');
+    const rate = formatBytes(speed, settings.language);
+    if (eta === null) return t('offline.speedOnly', { speed: rate });
+    if (eta < 60) return t('offline.speedSoon', { speed: rate });
+    const minutes = Math.round(eta / 60);
+    const time = minutes < 60
+      ? t('offline.minutes', { m: minutes })
+      : t('offline.hours', { h: Math.floor(minutes / 60), m: minutes % 60 });
+    return t('offline.speed', { speed: rate, time });
+  }
+
+  const failedNote = lastFailed > 0
+    ? <Text style={s.desc}>{t('offline.failed').replace('{failed}', String(lastFailed))}</Text>
+    : null;
+  const deleteBtn = (
+    <Pressable
+      style={({ pressed }) => [s.btnOutline, pressed && pressedStyle]}
+      onPress={deletePack}
+      accessibilityRole="button"
+      accessibilityLabel={t('offline.delete')}
+    >
+      <Text style={s.btnOutlineText}>{t('offline.delete')}</Text>
+    </Pressable>
+  );
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
@@ -118,6 +220,30 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
         >
           <Icon name="user" size={18} color={colors.accent} />
           <Text style={s.accountRowText}>{t('account.openSettings')}</Text>
+          <Icon name="chevR" size={18} color={colors.textMut} />
+        </Pressable>
+
+        {PREMIUM_ENABLED && (
+          <Pressable
+            style={({ pressed }) => [s.accountRow, pressed && pressedStyle]}
+            onPress={() => navigation.navigate('Premium')}
+            accessibilityRole="button"
+            accessibilityLabel={t('premium.openScreen')}
+          >
+            <Icon name="sparkle" size={18} color={colors.accent} />
+            <Text style={s.accountRowText}>{t('premium.openScreen')}</Text>
+            <Icon name="chevR" size={18} color={colors.textMut} />
+          </Pressable>
+        )}
+
+        <Pressable
+          style={({ pressed }) => [s.accountRow, pressed && pressedStyle]}
+          onPress={() => navigation.navigate('Stats')}
+          accessibilityRole="button"
+          accessibilityLabel={t('stats.openScreen')}
+        >
+          <Icon name="trend" size={18} color={colors.accent} />
+          <Text style={s.accountRowText}>{t('stats.openScreen')}</Text>
           <Icon name="chevR" size={18} color={colors.textMut} />
         </Pressable>
 
@@ -337,28 +463,40 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
           })}
         </View>
 
-        {/* Offline images */}
+        {/* Offline images — solo móvil: en web no hay almacenamiento de imágenes */}
+        {Platform.OS !== 'web' && (<>
         <Text style={s.sectionLabel}>{t('offline.title')}</Text>
         <Text style={s.desc}>{t('offline.desc')}</Text>
 
-        {downloading && dlProgress ? (
+        {!hasUnlocks ? (
+          <CloudLockedTeaser label="premium.offlineImagesLocked" onPress={() => navigation.navigate('Premium')} />
+        ) : downloading && dlProgress ? (
           <View style={s.offlineBox}>
             <View style={s.progressTrack}>
               <View
                 style={[
                   s.progressFill,
                   {
-                    width: dlProgress.total > 0
-                      ? `${Math.round((dlProgress.done / dlProgress.total) * 100)}%`
+                    width: dlProgress.bytesTotal > 0
+                      ? `${Math.round((dlProgress.bytesDone / dlProgress.bytesTotal) * 100)}%`
                       : '0%',
                   },
                 ]}
               />
             </View>
+            <Text style={s.progressBytes}>
+              {t('offline.bytes', {
+                done: formatBytes(dlProgress.bytesDone, settings.language),
+                total: formatBytes(dlProgress.bytesTotal, settings.language),
+              })}
+            </Text>
             <Text style={s.progressLabel}>
-              {t('offline.progress')
-                .replace('{done}', String(dlProgress.done))
-                .replace('{total}', String(dlProgress.total))}
+              {t('offline.progress', { done: dlProgress.done, total: dlProgress.total })}
+            </Text>
+            <Text style={s.progressLabel}>
+              {dlProgress.retrying
+                ? t('offline.retrying')
+                : speedLine(dlProgress.speed, dlProgress.eta)}
             </Text>
             <Pressable
               style={({ pressed }) => [s.btnOutline, pressed && pressedStyle]}
@@ -369,12 +507,18 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
               <Text style={s.btnOutlineText}>{t('offline.cancel')}</Text>
             </Pressable>
           </View>
-        ) : settings.imagesDownloaded ? (
+        ) : settings.imagesDownloaded && !pauseReason ? (
           <View style={s.offlineBox}>
             <View style={s.offlineDoneRow}>
               <Icon name="check" size={16} color={colors.accent} />
-              <Text style={s.offlineDoneText}>{t('offline.doneDesc')}</Text>
+              <Text style={s.offlineDoneText}>
+                {t(lastFailed > 0 ? 'offline.doneSome' : 'offline.doneDesc', {
+                  count: stored,
+                  size: storedSize,
+                })}
+              </Text>
             </View>
+            {failedNote}
             <Pressable
               style={({ pressed }) => [s.btnOutline, pressed && pressedStyle]}
               onPress={startDownload}
@@ -383,16 +527,54 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
             >
               <Text style={s.btnOutlineText}>{t('offline.redownload')}</Text>
             </Pressable>
+            {deleteBtn}
           </View>
         ) : (
+          <View style={s.offlineBox}>
+            {pauseReason ? (
+              <View style={s.pauseNotice} accessibilityRole="alert">
+                <Text style={s.pauseText}>{t(PAUSE_TEXT[pauseReason])}</Text>
+              </View>
+            ) : null}
+            {stored > 0 ? (
+              <Text style={s.progressLabel}>{t('offline.stored', { size: storedSize })}</Text>
+            ) : null}
+            {failedNote}
+            <Pressable
+              style={({ pressed }) => [s.btnPrimary, pressed && pressedStyle]}
+              onPress={startDownload}
+              accessibilityRole="button"
+              accessibilityLabel={stored > 0 ? t('offline.resume') : t('offline.download')}
+            >
+              <Text style={s.btnPrimaryText}>
+                {stored > 0 ? t('offline.resume') : t('offline.download')}
+              </Text>
+            </Pressable>
+            {stored > 0 ? deleteBtn : null}
+          </View>
+        )}
+        </>)}
+
+        {/* Export colección — compra única 'unlocks' (coste marginal cero). */}
+        <Text style={s.sectionLabel}>{t('settings.exportCollection')}</Text>
+        <Text style={s.desc}>{t('settings.exportCollectionDesc')}</Text>
+        {hasUnlocks ? (
           <Pressable
-            style={({ pressed }) => [s.btnPrimary, pressed && pressedStyle]}
-            onPress={startDownload}
+            style={({ pressed }) => [s.btnOutline, pressed && pressedStyle]}
+            onPress={exportCollectionCsv}
+            disabled={exportingCsv}
             accessibilityRole="button"
-            accessibilityLabel={t('offline.download')}
+            accessibilityLabel={t('settings.exportCollection')}
           >
-            <Text style={s.btnPrimaryText}>{t('offline.download')}</Text>
+            <Text style={s.btnOutlineText}>
+              {exportingCsv ? t('settings.exporting') : t('settings.exportCsv')}
+            </Text>
           </Pressable>
+        ) : (
+          <CloudLockedTeaser
+            label="premium.exportLocked"
+            onPress={() => navigation.navigate('Premium')}
+          />
         )}
       </ScrollView>
     </View>
@@ -479,6 +661,15 @@ const s = StyleSheet.create({
     backgroundColor: colors.accent,
   },
   progressLabel: { fontSize: 12, fontFamily: fonts.ui, color: colors.textMut },
+  progressBytes: { fontSize: 14, fontFamily: fonts.uiSemi, color: colors.text },
+  pauseNotice: {
+    borderRadius: radii.lg,
+    borderWidth: 1,
+    borderColor: colors.accent,
+    backgroundColor: colors.accentDim,
+    padding: spacing.md,
+  },
+  pauseText: { fontSize: 13, fontFamily: fonts.ui, color: colors.text },
   offlineDoneRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   offlineDoneText: { fontSize: 13, fontFamily: fonts.ui, color: colors.textMut, flex: 1 },
   btnPrimary: {

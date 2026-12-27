@@ -24,6 +24,7 @@ import {
   wishCardKey,
 } from '../lib/wishlists';
 import type { Card, Wishlist, WishlistCard } from '../types';
+import { webColumn } from '../lib/layout';
 
 type Props = {
   visible: boolean;
@@ -152,6 +153,7 @@ const s = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   sheet: {
+    ...webColumn,
     backgroundColor: colors.surface,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,

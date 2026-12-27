@@ -52,6 +52,15 @@ const DARK = {
   down: '#ff5a68',
   warn: '#e8b04b',
   tabBarWash: 'rgba(38,34,38,0.94)',
+  // "Listo" — el detector del escáner tiene un candidato bueno para capturar.
+  // Distinto de `up` (que es específico de precio/valor) aunque comparta
+  // familia de verde. Mismo valor en ambos temas a propósito: el visor de
+  // cámara siempre corre sobre un scrim oscuro fijo, no sobre `bg` del tema.
+  ready: '#22c55e',
+  // Dot de color "sin facción" (carta sin colores en el índice). Gris neutro
+  // deliberadamente fuera de la paleta morada — es la ausencia de un color de
+  // carta, no un tono de marca. Mismo valor en ambos temas por la misma razón.
+  colorless: '#5e6775',
 };
 
 // Tema claro: base rosada muy clara. Hot Pink y Pink se OSCURECEN (rosa profundo,
@@ -81,6 +90,10 @@ const LIGHT = {
   down: '#c00a1e',
   warn: '#a86a12',
   tabBarWash: 'rgba(255,255,255,0.94)',
+  // Mismo valor que en DARK — ver comentario en la paleta oscura: el visor de
+  // cámara del escáner no cambia con el tema.
+  ready: '#22c55e',
+  colorless: '#5e6775',
 };
 
 export type ThemeMode = 'light' | 'dark';
@@ -117,6 +130,15 @@ export const OPTCG_COLORS: Record<string, { name: string; color: string; tone: s
 };
 
 export const COLOR_KEYS = Object.keys(OPTCG_COLORS);
+
+/** Relleno del panel de arte de un set sin portada: mismo código → mismo color.
+ *  En claro va el color de la carta muy rebajado, porque el texto es oscuro. */
+export function setArtFallback(setCode: string): { fill: string; fillOpacity: number } {
+  let hash = 0;
+  for (let i = 0; i < setCode.length; i++) hash = (hash * 31 + setCode.charCodeAt(i)) >>> 0;
+  const { color, tone } = OPTCG_COLORS[COLOR_KEYS[hash % COLOR_KEYS.length]];
+  return themeMode === 'light' ? { fill: color, fillOpacity: 0.22 } : { fill: tone, fillOpacity: 1 };
+}
 
 /** Devuelve el color visual de un OPTCG_COLOR; fallback al accent. */
 export function colorOf(key: string | undefined): string {

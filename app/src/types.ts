@@ -1,6 +1,8 @@
 // Modelo de datos de las cartas, tal como las produce
 // scripts/build_card_database.py en data/index.json.
 
+import type { SyncMark } from './lib/syncMerge';
+
 export interface Variant {
   /** Sufijo de la variante derivado de la URL de imagen (ej: "", "_p1", "_r1"). */
   suffix: string;
@@ -84,7 +86,7 @@ export interface IndexMetaPayload {
   schema_version: number;
   version: number;
   card_count: number;
-  /** Código del set más reciente (release_order 0), o null si no hay set_meta. */
+  /** Booster principal (OPnn) más reciente publicado (ver compute_newest_set), o null. */
   newest_set: string | null;
 }
 
@@ -151,6 +153,10 @@ export interface Wishlist {
   createdAt: number;
   /** Timestamp (ms) of the last change. Used by cloud sync. */
   updatedAt?: number;
+  /** true = tombstone (deleted locally, pending propagation). See B-19. */
+  deleted?: boolean;
+  /** Last version known to be on the server. See lib/syncMerge.ts. */
+  synced?: SyncMark;
 }
 
 // ─── Cloud sync / friends (Supabase) ────────────────────────────────────────
@@ -174,6 +180,8 @@ export interface FriendProfile {
   username: string;
   display_name: string | null;
   avatar_url: string | null;
+  /** Insignia cosmética de premium (solo se pide con PREMIUM_ENABLED). */
+  is_premium?: boolean;
 }
 
 /** A friendship edge plus the other party's profile, as shown in the UI. */

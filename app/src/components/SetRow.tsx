@@ -8,10 +8,12 @@ import { LayoutChangeEvent, ScrollView, StyleSheet, Text, View } from 'react-nat
 import Svg, { Defs, Image as SvgImage, LinearGradient, Mask, Rect, Stop } from 'react-native-svg';
 import { Touchable } from './Touchable';
 import { ProgressRing } from './ProgressRing';
+import { EV_BADGE_LABELS } from './SetBadge';
 import { hasBoxArt, boxArtUrl } from '../lib/setBoxArt';
 import { setNameFor } from '../lib/setMeta';
-import { COLOR_KEYS, OPTCG_COLORS, colors, fonts } from '../theme';
-import type { SetSummary, RarityBucket } from '../lib/setsStats';
+import { setArtFallback, colors, fonts } from '../theme';
+import { setOwnedValue, type SetSummary, type RarityBucket } from '../lib/setsStats';
+import { formatEur } from '../lib/currency';
 
 type Props = {
   summary: SetSummary;
@@ -19,21 +21,13 @@ type Props = {
   onPress: () => void;
 };
 
-const ROW_H = 150;
+const ROW_H = 168;
 const ART_FRACTION = 0.72;
 const ART_MAX_W = 480;
-
-function fallbackToneFor(setCode: string): string {
-  let hash = 0;
-  for (let i = 0; i < setCode.length; i++) hash = (hash * 31 + setCode.charCodeAt(i)) >>> 0;
-  const key = COLOR_KEYS[hash % COLOR_KEYS.length];
-  return OPTCG_COLORS[key]?.tone ?? colors.surface2;
-}
 
 export function SetRow({ summary, rarities, onPress }: Props) {
   const { code, owned, total, pct } = summary;
   const hasArt = hasBoxArt(code);
-  const fallbackTone = hasArt ? undefined : fallbackToneFor(code);
 
   // Ancho medido del propio contenedor (no de la ventana): esta fila vive
   // anidada bajo el padding del scroll + el padding de la tarjeta de familia,
@@ -82,7 +76,7 @@ export function SetRow({ summary, rarities, onPress }: Props) {
               mask={`url(#rowArtMask-${code})`}
             />
           ) : (
-            <Rect x={artX} y={0} width={artW} height={ROW_H} fill={fallbackTone} mask={`url(#rowArtMask-${code})`} />
+            <Rect x={artX} y={0} width={artW} height={ROW_H} {...setArtFallback(code)} mask={`url(#rowArtMask-${code})`} />
           )}
 
           <Rect x={0} y={0} width={w} height={ROW_H} fill={`url(#rowArtScrim-${code})`} />
@@ -96,10 +90,18 @@ export function SetRow({ summary, rarities, onPress }: Props) {
         <View style={s.headRow}>
           <ProgressRing pct={pct} size={40} stroke={4} />
           <View style={{ flex: 1 }}>
-            <Text style={s.code}>{code}</Text>
+            <Text style={s.code}>{EV_BADGE_LABELS[code] ?? code}</Text>
             <Text style={s.title} numberOfLines={1}>{setNameFor(code)}</Text>
           </View>
           <Text style={s.count}>{owned}/{total}</Text>
+        </View>
+
+        {/* Barra lineal de progreso + valor de lo que tengo de este set. */}
+        <View style={s.barRow}>
+          <View style={s.barTrack}>
+            <View style={[s.barFill, { width: `${Math.max(0, Math.min(100, pct))}%` }]} />
+          </View>
+          <Text style={s.value}>{formatEur(setOwnedValue(summary), { compact: true, grouped: true })}</Text>
         </View>
 
         <ScrollView
@@ -145,6 +147,10 @@ const s = StyleSheet.create({
   code: { fontSize: 18, fontFamily: fonts.display, color: colors.text, letterSpacing: -0.3 },
   title: { fontSize: 11.5, fontFamily: fonts.uiSemi, color: colors.textMut, marginTop: 1 },
   count: { fontSize: 12, fontFamily: fonts.uiBold, color: colors.ghost },
+  barRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  barTrack: { flex: 1, height: 5, borderRadius: 3, backgroundColor: colors.ring, overflow: 'hidden' },
+  barFill: { height: 5, borderRadius: 3, backgroundColor: colors.ghost },
+  value: { fontSize: 12, fontFamily: fonts.uiBold, color: colors.text },
   rarityScroll: { flexGrow: 0 },
   rarityRow: { alignItems: 'center', gap: 14 },
   rarityCol: { alignItems: 'center', minWidth: 30 },

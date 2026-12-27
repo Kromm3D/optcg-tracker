@@ -5,10 +5,12 @@
 // Only the overrides are persisted; the derived amount is computed at read.
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as account from './accountData';
+import { mirrorDisk } from './tabSync';
 import { getOwnedFor } from './ownedAggregate';
 import { getSettings } from './settings';
 
-const STORAGE_KEY = 'optcg.trade.v1';
+const STORAGE_KEY = account.DATA_KEYS.trade;
 
 /** Per-card manual override of tradeable copies (code → qty). */
 type OverrideMap = Record<string, number>;
@@ -16,10 +18,24 @@ type OverrideMap = Record<string, number>;
 let cache: OverrideMap | null = null;
 const listeners = new Set<() => void>();
 
+// Web: otra pestaña puede haber escrito (lib/tabSync.ts).
+const mirror = mirrorDisk<OverrideMap>(STORAGE_KEY, () => cache, (next) => (cache = next));
+function refresh(): void {
+  if (account.diskIsMine()) mirror.pull(false);
+}
+mirror.listen(() => {
+  refresh();
+  listeners.forEach((l) => l());
+});
+
 async function read(): Promise<OverrideMap> {
+  await account.followOtherTabs();
+  refresh();
   if (cache) return cache;
   try {
+    await account.ready();
     const raw = await AsyncStorage.getItem(STORAGE_KEY);
+    mirror.saw(raw);
     cache = raw ? (JSON.parse(raw) as OverrideMap) : {};
   } catch (e) {
     console.warn('[trade] error leyendo storage:', e);
@@ -31,7 +47,12 @@ async function read(): Promise<OverrideMap> {
 async function write(map: OverrideMap): Promise<void> {
   cache = map;
   try {
-    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(map));
+    await account.whenWritable();
+    if (!account.changedElsewhere()) {
+      const raw = JSON.stringify(cache);
+      await AsyncStorage.setItem(STORAGE_KEY, raw);
+      mirror.saw(raw);
+    }
   } catch (e) {
     console.warn('[trade] error escribiendo storage:', e);
   }
@@ -67,6 +88,16 @@ export function subscribe(listener: () => void): () => void {
     listeners.delete(listener);
   };
 }
+
+/** Para el cambio de cuenta (lib/accountSwap.ts). */
+export const load = read;
+export function exchangeCache(next: OverrideMap): OverrideMap {
+  const previous = cache ?? {};
+  cache = next;
+  listeners.forEach((l) => l());
+  return previous;
+}
+account.onAccountChanged((disk) => void exchangeCache(JSON.parse(disk(STORAGE_KEY) ?? '{}')));
 
 // Hidratacion inicial
 read();

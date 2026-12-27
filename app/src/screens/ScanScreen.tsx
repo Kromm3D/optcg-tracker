@@ -29,6 +29,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useIsFocused } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -46,10 +47,13 @@ import { ScanResultSheet, type ScanResultAction } from '../components/ScanResult
 import { BulkTargetSheet, type BulkSelection } from '../components/BulkTargetSheet';
 import type { BulkTarget } from '../components/BulkActionBar';
 import { matchTopK } from '../lib/cardMatch';
+import { dumpScanCrop } from '../lib/scanDebug';
 import { createScanVoter, MIN_CONFIDENT_SCORE } from '../lib/scanVote';
 import { isCardDetectAvailable } from '../lib/cardDetect';
 import { BulkScanSheet } from '../components/BulkScanSheet';
+import { useToast } from '../components/Toast';
 import { useT } from '../lib/i18n';
+import { useLimit } from '../lib/entitlements';
 import { colors, fonts, radii, spacing, pressedStyle, HIT_SLOP } from '../theme';
 
 // ── Lazy native camera component ─────────────────────────────────────────────
@@ -130,6 +134,8 @@ export const ART_FOCUS_H = 308;
 
 export function ScanScreen({ navigation }: ScanScreenProps) {
   const t = useT();
+  const toast = useToast();
+  const bulkScanLimit = useLimit('bulkScanPerSession');
   const insets = useSafeAreaInsets();
   const isFocused = useIsFocused();
   const { width: screenW, height: screenH } = useWindowDimensions();
@@ -161,24 +167,47 @@ export function ScanScreen({ navigation }: ScanScreenProps) {
   // Cola del modo BULK y su hoja de revisión.
   const [queue, setQueue] = useState<QueuedCard[]>([]);
   const [showQueue, setShowQueue] = useState(false);
+  const queueRef = useRef(queue);
+  queueRef.current = queue;
 
-  /** Encola una carta identificada; si ya estaba, sube su cantidad. */
+  /**
+   * Encola una carta identificada; si ya estaba, sube su cantidad.
+   *
+   * El tope del plan gratuito (`FREE_LIMITS.bulkScanPerSession`) cuenta
+   * cartas **distintas** en la cola, no copias — repetir una carta ya
+   * encolada (varias copias del mismo pull) nunca choca con el tope, solo
+   * añadir una carta nueva a la cola lo hace. La cola se vacía al confirmar
+   * (`handleBulkQueueConfirm`), así que ese es el límite natural de
+   * "sesión": confirmar y seguir escaneando resetea el contador.
+   */
   const enqueue = useCallback(async (code: string, suffix: string) => {
     const card = CARDS[code];
     if (!card) return;
     const variant = card.variants.find((v) => v.suffix === suffix) ?? card.variants[0];
     if (!variant) return;
-    setQueue((q) => {
+    const queued = queueRef.current;
+    const capped =
+      bulkScanLimit !== null &&
+      queued.length >= bulkScanLimit &&
+      !queued.some((x) => x.code === code && x.suffix === variant.suffix);
+    if (!capped) setQueue((q) => {
       const i = q.findIndex((x) => x.code === code && x.suffix === variant.suffix);
       if (i === -1) return [...q, { code, suffix: variant.suffix, card, variant, qty: 1 }];
       const next = [...q];
       next[i] = { ...next[i], qty: next[i].qty + 1 };
       return next;
     });
+    if (capped) {
+      // Háptico distinto del acuse normal: algo NO se añadió, el usuario
+      // tiene que enterarse aunque esté mirando las cartas, no la pantalla.
+      await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+      toast({ message: t('premium.bulkScanLimitReached', { n: String(bulkScanLimit) }) });
+      return;
+    }
     // El háptico es el único acuse de recibo en BULK: el usuario está mirando
     // las cartas, no la pantalla.
     await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-  }, []);
+  }, [bulkScanLimit, toast, t]);
 
   // URI de la última carta rectificada (usada en TAP mode para el shutter).
   const pendingUriRef = useRef<string | null>(null);
@@ -351,6 +380,7 @@ export function ScanScreen({ navigation }: ScanScreenProps) {
         pausedRef.current = true; // evitar re-fire mientras se procesa
         const results = await matchTopK(uri, undefined, 3);
         pausedRef.current = false;
+        dumpScanCrop(uri, results, scanMode);
         if (results.length) handleScanResults(results);
         // No-match feedback only in auto mode; in tap mode the shutter handles it.
       }
@@ -379,6 +409,7 @@ export function ScanScreen({ navigation }: ScanScreenProps) {
       setIsProcessing(true);
       const results = await matchTopK(pending, undefined, 3);
       setIsProcessing(false);
+      dumpScanCrop(pending, results, 'shutter');
       if (results.length) handleScanResults(results);
       else showNoMatch();
       return;
@@ -534,6 +565,9 @@ export function ScanScreen({ navigation }: ScanScreenProps) {
 
   return (
     <View style={s.root}>
+      {/* Fondo negro en ambos temas → iconos del sistema claros. Sólo con foco:
+          Scan sigue montada debajo cuando se abre Detail encima. */}
+      {isFocused && <StatusBar style="light" />}
 
       {/* ── Camera feed ── */}
       {nativeMode && NativeComp ? (
@@ -588,18 +622,30 @@ export function ScanScreen({ navigation }: ScanScreenProps) {
         </View>
       </View>
 
-      {/* ── Chip de la cola BULK (arriba-derecha) ── */}
-      {scanMode === 'bulk' && (
-        <Pressable
-          style={({ pressed }) => [s.queueChip, { top: insets.top + 12 }, pressed && pressedStyle]}
-          onPress={() => setShowQueue(true)}
-          accessibilityRole="button"
-          accessibilityLabel={t('scan.bulkQueue')}
-        >
-          <Icon name="archive" size={16} color={colors.onAccent} />
-          <Text style={s.queueChipText}>{queue.reduce((n, e) => n + e.qty, 0)}</Text>
-        </Pressable>
-      )}
+      {/* ── Chip de la cola BULK (arriba-derecha) ──
+          El contador n/N solo aparece al llegar al tope — como en Decks/Binder,
+          nada de recordarle el techo al usuario mientras escanea normal. */}
+      {scanMode === 'bulk' && (() => {
+        const atBulkLimit = bulkScanLimit !== null && queue.length >= bulkScanLimit;
+        return (
+          <Pressable
+            style={({ pressed }) => [
+              s.queueChip,
+              { top: insets.top + 12 },
+              atBulkLimit && s.queueChipLocked,
+              pressed && pressedStyle,
+            ]}
+            onPress={() => setShowQueue(true)}
+            accessibilityRole="button"
+            accessibilityLabel={t('scan.bulkQueue')}
+          >
+            <Icon name={atBulkLimit ? 'sparkle' : 'archive'} size={16} color={atBulkLimit ? colors.textMut : colors.onAccent} />
+            <Text style={[s.queueChipText, atBulkLimit && s.queueChipTextLocked]}>
+              {atBulkLimit ? `${queue.length}/${bulkScanLimit}` : queue.reduce((n, e) => n + e.qty, 0)}
+            </Text>
+          </Pressable>
+        );
+      })()}
 
       {/* ── Close button (top-left) ── */}
       <Pressable
@@ -668,7 +714,7 @@ export function ScanScreen({ navigation }: ScanScreenProps) {
             accessibilityLabel={t('scan.add')}
           >
             {isProcessing
-              ? <ActivityIndicator color="#fff" size="small" />
+              ? <ActivityIndicator color={colors.onAccent} size="small" />
               : <Text style={s.manualAddText}>{t('scan.add')}</Text>}
           </Pressable>
         </View>
@@ -846,7 +892,7 @@ const s = StyleSheet.create({
     width: 7,
     height: 7,
     borderRadius: 4,
-    backgroundColor: '#22c55e',
+    backgroundColor: colors.ready,
   },
   statusText: {
     fontSize: 13,
@@ -854,7 +900,7 @@ const s = StyleSheet.create({
     color: 'rgba(255,255,255,0.85)',
     letterSpacing: 0.5,
   },
-  statusTextReady: { color: '#22c55e' },
+  statusTextReady: { color: colors.ready },
 
   // Consenso entre frames
   voteDots: { flexDirection: 'row', gap: 3, marginLeft: 2 },
@@ -864,7 +910,7 @@ const s = StyleSheet.create({
     borderRadius: 3,
     backgroundColor: 'rgba(255,255,255,0.30)',
   },
-  voteDotOn: { backgroundColor: '#22c55e' },
+  voteDotOn: { backgroundColor: colors.ready },
 
   // Chip de la cola BULK
   queueChip: {
@@ -880,6 +926,8 @@ const s = StyleSheet.create({
     zIndex: 11,
   },
   queueChipText: { fontSize: 14, fontFamily: fonts.uiBold, color: colors.onAccent },
+  queueChipLocked: { backgroundColor: colors.surface2, borderWidth: 1, borderColor: colors.border },
+  queueChipTextLocked: { color: colors.textMut },
 
   // Close button
   closeBtn: {
@@ -982,7 +1030,7 @@ const s = StyleSheet.create({
     justifyContent: 'center',
   },
   shutterReady: {
-    borderColor: '#22c55e',
+    borderColor: colors.ready,
     backgroundColor: 'rgba(34,197,94,0.15)',
   },
   shutterInner: {
@@ -1022,12 +1070,12 @@ const s = StyleSheet.create({
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: '#22c55e',
+    backgroundColor: colors.ready,
   },
   lastAddedBadgeText: {
     fontSize: 10,
     fontFamily: fonts.uiBold,
-    color: '#22c55e',
+    color: colors.ready,
     letterSpacing: 0.5,
   },
   lastAddedName: {

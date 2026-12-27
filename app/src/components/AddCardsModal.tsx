@@ -20,6 +20,7 @@ import { fuzzyFilter } from '../lib/filters';
 import { resolveImageUris } from '../lib/images';
 import { getOwnedFor } from '../lib/ownedAggregate';
 import { useT } from '../lib/i18n';
+import { webColumn } from '../lib/layout';
 import { Counter } from './Counter';
 import { colors, fonts, radii, spacing, pressedStyle, HIT_SLOP } from '../theme';
 
@@ -52,7 +53,7 @@ export function AddCardsModal({
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <View style={{ flex: 1, backgroundColor: colors.bg }}>
+      <View style={[{ flex: 1, backgroundColor: colors.bg }, webColumn]}>
         <View style={[s.addHeader, { paddingTop: insets.top + 12 }]}>
           <Text style={s.addTitle}>{t('add.title')}</Text>
           <Pressable

@@ -8,9 +8,13 @@
 //
 // Primera ejecución (o hasta el primer refresco de precios): no hay referencia
 // previa → getPriceChangePct devuelve null y la UI muestra "0.0%".
+//
+// Solo se comparan precios de la misma variante y de la misma fuente
+// (`PRICES_META.source`): al cambiar de fuente se descartan la referencia previa
+// y las series, que medirían el salto entre mercados y no el del precio.
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { PRICES_META, snapshotRealPrices, realTrend } from './prices';
+import { PRICES_META, snapshotRealPrices, realTrend, subscribeToPrices } from './prices';
 
 const KEY = 'optcg.priceHistory.v2';
 const LEGACY_KEY = 'optcg.priceHistory.v1';
@@ -33,6 +37,7 @@ const MAX_POINTS = 26;
 type Store = {
   curGen: string;                  // `generated` de la publicación actual
   cur: Record<string, number>;     // snapshot de la publicación actual
+  source?: string;                 // fuente de `cur`; falta en datos antiguos
   prevGen: string;                 // `generated` de la publicación anterior
   prev: Record<string, number>;    // snapshot anterior (referencia del delta)
   /**
@@ -46,41 +51,112 @@ type Store = {
 
 // Referencia previa en memoria (clave variante -> precio). Vacío hasta init().
 let prevPrices: Record<string, number> = {};
+// Snapshot "actual" en memoria — el que pasa a ser `prevPrices` en la
+// siguiente rotación. Antes sólo vivía en AsyncStorage (`stored.cur`); hace
+// falta tenerlo también en memoria para poder rotar sin releer el storage
+// cuando llega un refresco de precios EN CALIENTE (ver rotateIfNeeded).
+let curPrices: Record<string, number> = {};
 let series: Record<string, PricePoint[]> = {};
+/** Generación (`PRICES_META.generated`) del snapshot `curPrices` en memoria. */
+let curGen = '';
+/** Fuente de `curPrices`. Vacía si se guardó antes de que se anotara. */
+let curSource = '';
 let initialized = false;
 
-/** Carga/rota el snapshot de precios. Llamar una vez al arrancar (App.tsx). */
+/**
+ * Carga/rota el snapshot de precios y se suscribe a refrescos posteriores.
+ * Llamar una vez al arrancar (App.tsx).
+ *
+ * IMPORTANTE: `App.tsx` dispara `checkForPriceUpdate()` (remotePrices.ts) y
+ * `initPriceHistory()` con `void`, sin secuenciarlos — y como el refresco de
+ * precios hace I/O real (AsyncStorage + fetch), SIEMPRE termina después de
+ * cualquier lectura síncrona hecha aquí. Si esta función sólo leyera
+ * `PRICES_META.generated` una vez al arrancar, el snapshot se quedaría fijado
+ * al `prices.json` bundleado para siempre — la rotación semanal vía CDN
+ * nunca se detectaría dentro de la misma sesión. Por eso, además de la
+ * hidratación inicial, nos suscribimos a `subscribeToPrices` (prices.ts) y
+ * volvemos a comprobar la generación cada vez que `applyPricesPayload` corre.
+ */
 export async function initPriceHistory(): Promise<void> {
   if (initialized) return;
   initialized = true;
-  const gen = PRICES_META.generated || '';
+  await hydrate();
+  subscribeToPrices(() => {
+    void rotateIfNeeded();
+  });
+  // Lo cargado puede ser posterior a lo guardado: un bundle nuevo, o un
+  // refresco aplicado mientras `hydrate()` esperaba al disco.
+  await rotateIfNeeded();
+}
+
+/** Primera hidratación desde AsyncStorage (o el formato legacy v1). */
+async function hydrate(): Promise<void> {
   try {
     const raw = (await AsyncStorage.getItem(KEY)) ?? (await AsyncStorage.getItem(LEGACY_KEY));
     const stored: Store | null = raw ? JSON.parse(raw) : null;
-    series = stored?.series ?? {};
 
     if (!stored) {
       // Primera vez: fijamos la línea base, sin referencia previa todavía.
-      prevPrices = {};
-      await persist({ curGen: gen, cur: snapshotRealPrices(), prevGen: '', prev: {} });
-    } else if (stored.curGen !== gen) {
-      // Nueva publicación de precios → la "actual" anterior pasa a ser "previa".
-      prevPrices = stored.cur || {};
-      appendSeriesPoint();
-      await persist({ curGen: gen, cur: snapshotRealPrices(), prevGen: stored.curGen, prev: prevPrices });
-    } else {
-      // Misma publicación: conservamos la referencia previa ya guardada.
-      prevPrices = stored.prev || {};
+      // Se lee tras esperar: el refresco del CDN puede haberse aplicado ya.
+      curGen = PRICES_META.generated || '';
+      curSource = PRICES_META.source;
+      curPrices = snapshotRealPrices();
+      await persist({ curGen, cur: curPrices, prevGen: '', prev: {} });
+      return;
     }
+
+    curGen = stored.curGen;
+    curSource = stored.source ?? '';
+    curPrices = stored.cur || {};
+    // Sin fuente anotada no se sabe de dónde salieron la referencia previa ni
+    // las series (pueden mezclar mercados): se descartan una vez.
+    prevPrices = curSource ? stored.prev || {} : {};
+    series = curSource ? stored.series ?? {} : {};
   } catch {
     // AsyncStorage no disponible (p.ej. SSR/web sin storage): sin deltas.
+    curGen = PRICES_META.generated || '';
+    curSource = PRICES_META.source;
+    curPrices = {};
     prevPrices = {};
     series = {};
   }
 }
 
+/**
+ * Pasa a la publicación de precios cargada en memoria, si es posterior a la
+ * guardada. Se llama al arrancar y con cada refresco en caliente (ver
+ * `subscribeToPrices` más arriba).
+ *
+ * Solo hacia delante: al arrancar, los precios en memoria pueden ser aún los
+ * del bundle, más viejos (o de otra fuente) que la publicación ya guardada.
+ * Repetir la llamada con la misma publicación no duplica puntos de serie, y
+ * `curGen` se actualiza antes del primer `await`, así que dos disparos
+ * solapados no rotan dos veces.
+ */
+async function rotateIfNeeded(): Promise<void> {
+  const gen = PRICES_META.generated || '';
+  if (!initialized || gen < curGen) return;
+  // La misma publicación solo sirve para anotar la fuente que faltaba.
+  if (gen === curGen && curSource) return;
+
+  let prevGen = '';
+  if (gen > curGen) {
+    const comparable = curSource === PRICES_META.source;
+    prevGen = comparable ? curGen : '';
+    prevPrices = comparable ? curPrices : {};
+    if (!comparable) series = {};
+    curPrices = snapshotRealPrices();
+    curGen = gen;
+    curSource = PRICES_META.source;
+    appendSeriesPoint();
+  } else {
+    curSource = PRICES_META.source;
+  }
+  await persist({ curGen, cur: curPrices, prevGen, prev: prevPrices });
+}
+
 async function persist(base: Omit<Store, 'series'>): Promise<void> {
-  await AsyncStorage.setItem(KEY, JSON.stringify({ ...base, series }));
+  await AsyncStorage.setItem(KEY, JSON.stringify({ ...base, source: curSource, series }));
 }
 
 /**
@@ -128,7 +204,7 @@ function splitKey(key: string): [string, string] {
  * hay histórico" de "el precio lleva plano desde siempre".
  */
 export function getPriceSeries(code: string, suffix: string = ''): PricePoint[] {
-  const stored = series[`${code}${suffix}`] ?? series[code] ?? [];
+  const stored = series[`${code}${suffix}`] ?? [];
   const now = realTrend(code, suffix);
   if (now == null) return stored;
   return [...stored, { at: Date.now(), price: now }];
@@ -140,7 +216,7 @@ export function getPriceSeries(code: string, suffix: string = ''): PricePoint[] 
  * sin un segundo refresco de precios) o si la carta no tiene precio real.
  */
 export function getPriceChangePct(code: string, suffix: string = ''): number | null {
-  const before = prevPrices[`${code}${suffix}`] ?? prevPrices[code];
+  const before = prevPrices[`${code}${suffix}`];
   if (before == null || before <= 0) return null;
   const now = realTrend(code, suffix);
   if (now == null) return null;

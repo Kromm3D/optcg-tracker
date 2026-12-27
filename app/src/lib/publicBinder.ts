@@ -13,7 +13,8 @@
 // averiguar qué nombres de usuario están registrados.
 
 import { supabase } from './supabase';
-import { PUBLIC_WEB_BASE } from '../config';
+import { escapeLike, publicUserUrl } from './publicLinks';
+import { fetchAll, type Row } from './fetchAll';
 import type { CollectionItem, FriendProfile } from '../types';
 
 export interface PublicBinder {
@@ -21,11 +22,8 @@ export interface PublicBinder {
   collection: CollectionItem[];
 }
 
-/** URL canónica del binder público de un usuario. El dominio vive en
- *  config.ts, junto al resto de configuración de despliegue. */
-export function publicBinderUrl(username: string): string {
-  return `${PUBLIC_WEB_BASE}/u/${encodeURIComponent(username)}`;
-}
+/** URL canónica del binder público de un usuario. */
+export const publicBinderUrl = publicUserUrl;
 
 export async function fetchPublicBinder(username: string): Promise<PublicBinder | null> {
   if (!supabase) return null;
@@ -33,21 +31,27 @@ export async function fetchPublicBinder(username: string): Promise<PublicBinder 
   const { data: profile, error } = await supabase
     .from('profiles')
     .select('id, username, display_name, avatar_url')
-    .ilike('username', username)
+    .ilike('username', escapeLike(username))
     .maybeSingle();
   if (error || !profile) return null;
 
-  const { data: items } = await supabase
-    .from('collection_items')
-    .select('code, suffix, count')
-    .eq('user_id', profile.id)
-    // Las lápidas de borrado (count 0) no son cartas — ver B-17 en AGENTS.md.
-    .gt('count', 0);
+  const sb = supabase;
+  const items = await fetchAll((from, to) =>
+    sb
+      .from('collection_items')
+      .select('code, suffix, count')
+      .eq('user_id', profile.id)
+      // Las lápidas de borrado (count 0) no son cartas — ver B-17 en AGENTS.md.
+      .gt('count', 0)
+      .order('code')
+      .order('suffix')
+      .range(from, to),
+  ).catch((): Row[] => []);
 
   // Perfil visible pero colección no pública: RLS devuelve cero filas. Se
   // trata como "nada que enseñar" en vez de como un binder vacío, que
   // insinuaría falsamente que la persona no tiene cartas.
-  if (!items?.length) return null;
+  if (!items.length) return null;
 
   return {
     profile: profile as FriendProfile,

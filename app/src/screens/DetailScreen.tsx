@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { CachedImage } from '../components/CachedImage';
 import type { DetailScreenProps } from '../navigation';
 import { smartGoBack } from '../lib/nav';
@@ -34,6 +35,10 @@ import {
 } from '../lib/collection';
 import { CopyDetailsSheet } from '../components/CopyDetailsSheet';
 import { PriceChart } from '../components/PriceChart';
+import { getPrice, hasRealPrice } from '../lib/prices';
+import { getPriceChangePct } from '../lib/priceHistory';
+import { formatEur } from '../lib/currency';
+import { listDecks, subscribe as subDecks } from '../lib/decks';
 import { buildCardmarketVariantUrl } from '../lib/cardmarket';
 import {
   isInAnyWishlist,
@@ -41,7 +46,9 @@ import {
   subscribe as subWishlists,
 } from '../lib/wishlists';
 import { getDefaultWishlistSuffix, isFeatureEnabled } from '../lib/settings';
+import { useHasEntitlement } from '../lib/entitlements';
 import { WishlistPickerModal } from '../components/WishlistPickerModal';
+import { CloudLockedTeaser } from '../components/CloudLockedTeaser';
 import { EffectText } from '../components/EffectText';
 import type { Variant, Wishlist } from '../types';
 
@@ -52,6 +59,7 @@ export function DetailScreen({ route, navigation }: DetailScreenProps) {
   const card = CARDS[code];
   const [wished, setWished] = useState(false);
   const [showWLPicker, setShowWLPicker] = useState(false);
+  const hasCloud = useHasEntitlement('cloud');
   // Which variant's art is shown in the hero (index into card.variants).
   // Defaults to the tapped variant when a suffix was passed, else the first.
   const initialHero = Math.max(
@@ -59,6 +67,31 @@ export function DetailScreen({ route, navigation }: DetailScreenProps) {
     card?.variants.findIndex((v) => v.suffix === (suffix ?? '')) ?? 0,
   );
   const [heroIdx, setHeroIdx] = useState(initialHero);
+
+  // Mazos que llevan esta carta (por código base). `listDecks` espera a la
+  // lectura del disco (importa al entrar directo por /card/:code) y no trae
+  // los borrados; los archivados tampoco se enseñan.
+  const [usedInDecks, setUsedInDecks] = useState<Array<{ id: string; name: string; qty: number }>>([]);
+  useEffect(() => {
+    let alive = true;
+    const compute = () => {
+      listDecks().then((decks) => {
+        if (!alive) return;
+        setUsedInDecks(
+          decks
+            .filter((d) => !d.archived)
+            .map((d) => ({ id: d.id, name: d.name, qty: d.cards.find((c) => c.code === code)?.qty ?? 0 }))
+            .filter((d) => d.qty > 0),
+        );
+      });
+    };
+    compute();
+    const unsub = subDecks(compute);
+    return () => {
+      alive = false;
+      unsub();
+    };
+  }, [code]);
 
   const refreshWish = useCallback(() => {
     isInAnyWishlist(code).then(setWished);
@@ -91,6 +124,10 @@ export function DetailScreen({ route, navigation }: DetailScreenProps) {
   const main = card.variants[heroIdx] ?? card.variants[0];
   const { uri: url, fallback: urlFallback } = main ? resolveImageUris(main) : { uri: '', fallback: undefined };
   const tone = card.colors?.[0] ? colorOf(card.colors[0]) : colors.accent;
+  const priceSuffix = main?.suffix ?? '';
+  const price = getPrice(card, priceSuffix);
+  const realPrice = hasRealPrice(card, priceSuffix);
+  const pricePct = getPriceChangePct(card.code, priceSuffix);
 
   return (
     <>
@@ -125,6 +162,16 @@ export function DetailScreen({ route, navigation }: DetailScreenProps) {
 
       {/* Hero image */}
       <View style={s.heroWrap}>
+        {/* Tinte del color de la carta que se desvanece hacia abajo (sin bordes duros). */}
+        <Svg width="100%" height="100%" style={StyleSheet.absoluteFill} pointerEvents="none" preserveAspectRatio="none">
+          <Defs>
+            <LinearGradient id="heroTint" x1="0" y1="0" x2="0" y2="1">
+              <Stop offset="0" stopColor={tone} stopOpacity={0.28} />
+              <Stop offset="1" stopColor={tone} stopOpacity={0} />
+            </LinearGradient>
+          </Defs>
+          <Rect x="0" y="0" width="100%" height="100%" fill="url(#heroTint)" />
+        </Svg>
         <View
           style={[
             s.heroGlow,
@@ -178,6 +225,23 @@ export function DetailScreen({ route, navigation }: DetailScreenProps) {
       <View style={s.titleBlock}>
         <Text style={s.code}>{card.code}</Text>
         <Text style={s.name}>{card.name}</Text>
+
+        {/* Precio grande del arte visible + variación frente a la última
+            publicación de precios (solo si hay precio real de Cardmarket). */}
+        <View style={s.priceBlock}>
+          <Text style={s.priceLabel}>{t('detail.avgPrice')}</Text>
+          <View style={s.priceRow}>
+            <Text style={s.priceBig}>{formatEur(price, { grouped: true })}</Text>
+            {pricePct != null && Math.abs(pricePct) >= 0.05 ? (
+              <View style={s.pricePill}>
+                <Text style={[s.pricePillText, { color: pricePct >= 0 ? colors.up : colors.down }]}>
+                  {pricePct >= 0 ? '▲' : '▼'} {Math.abs(pricePct).toFixed(1)}%
+                </Text>
+              </View>
+            ) : null}
+            {!realPrice ? <Text style={s.priceEst}>{t('detail.priceEstimate')}</Text> : null}
+          </View>
+        </View>
 
         <View style={s.chipRow}>
           {(card.colors ?? []).map((c) => (
@@ -252,8 +316,19 @@ export function DetailScreen({ route, navigation }: DetailScreenProps) {
         </View>
       ) : null}
 
-      {/* Histórico de precio del arte actualmente visible */}
-      {isFeatureEnabled('priceChart') ? <PriceChart code={code} suffix={main?.suffix ?? ''} /> : null}
+      {/* Histórico de precio del arte actualmente visible — suscripción 'cloud' */}
+      {isFeatureEnabled('priceChart') ? (
+        hasCloud ? (
+          <PriceChart code={code} suffix={main?.suffix ?? ''} />
+        ) : (
+          <View style={{ paddingHorizontal: 18 }}>
+            <CloudLockedTeaser
+              label="premium.priceChartLocked"
+              onPress={() => navigation.navigate('Premium')}
+            />
+          </View>
+        )
+      ) : null}
 
       {/* Cardmarket button — URL específica del arte actualmente visible */}
       <Pressable
@@ -263,8 +338,31 @@ export function DetailScreen({ route, navigation }: DetailScreenProps) {
         accessibilityLabel={t('detail.priceCardmarket')}
       >
         <Text style={s.cmText}>{t('detail.priceCardmarket')}</Text>
-        <Icon name="external" size={16} color="#fff" />
+        <Icon name="external" size={16} color={colors.onAccent} />
       </Pressable>
+
+      {/* Used in your decks */}
+      {usedInDecks.length > 0 ? (
+        <View style={{ paddingHorizontal: 18, marginTop: 26 }}>
+          <Text style={s.sectionTitle}>
+            {t('detail.usedInDecks')} · {usedInDecks.length}
+          </Text>
+          {usedInDecks.map((d) => (
+            <Pressable
+              key={d.id}
+              style={({ pressed }) => [s.deckRow, pressed && pressedStyle]}
+              onPress={() => navigation.navigate('DeckDetail', { deckId: d.id })}
+              accessibilityRole="button"
+              accessibilityLabel={d.name}
+            >
+              <Icon name="layers" size={18} color={colors.accent} />
+              <Text style={s.deckName} numberOfLines={1}>{d.name}</Text>
+              <Text style={s.deckQty}>×{d.qty}</Text>
+              <Icon name="chevR" size={16} color={colors.textMut} />
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
 
       {/* Variants */}
       <View style={{ paddingHorizontal: 18, marginTop: 26 }}>
@@ -458,6 +556,20 @@ const s = StyleSheet.create({
   galleryThumbActive: { borderColor: colors.accent },
   galleryImg: { width: '100%', height: '100%' },
   titleBlock: { paddingHorizontal: 18, marginTop: 8 },
+  priceBlock: { marginTop: 10 },
+  priceLabel: { fontSize: 12, fontFamily: fonts.uiSemi, color: colors.textMut },
+  priceRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 2 },
+  priceBig: { fontSize: 34, fontFamily: fonts.display, color: colors.text, letterSpacing: -0.8 },
+  pricePill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 10,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  pricePillText: { fontSize: 12, fontFamily: fonts.uiBold },
+  priceEst: { fontSize: 11, fontFamily: fonts.uiSemi, color: colors.textDim },
   code: {
     fontSize: 13,
     color: colors.textMut,
@@ -557,6 +669,20 @@ const s = StyleSheet.create({
     marginBottom: 12,
     letterSpacing: 0.3,
   },
+  deckRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    marginBottom: 8,
+  },
+  deckName: { flex: 1, fontSize: 14, fontFamily: fonts.uiSemi, color: colors.text },
+  deckQty: { fontSize: 13, fontFamily: fonts.uiBold, color: colors.accent },
   varRow: {
     flexDirection: 'row',
     backgroundColor: colors.surface,

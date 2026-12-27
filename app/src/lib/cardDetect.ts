@@ -2,7 +2,7 @@
 //
 // ManaBox-style classic CV: grayscale → blur → Canny → contours → largest
 // 4-point quad ≈ a 5:7 card → perspective-warp to an upright crop. The rectified
-// crop then feeds the existing identifier (matchTopK in lib/ocr.ts).
+// crop then feeds the existing identifier (matchTopK in lib/cardMatch.ts).
 //
 // ⚠ NATIVE — requires a custom dev build with:
 //     react-native-vision-camera@^4  react-native-worklets-core
@@ -10,10 +10,8 @@
 //   See docs/scanner-native-handoff.md for the exact install, app.json plugins,
 //   the ScanScreen <Camera> wiring, and the on-device build/verify steps.
 //
-// This module is intentionally NOT imported anywhere yet: it stays dormant (and
-// out of the Metro bundle) until ScanScreen is wired per the handoff. It is kept
-// typecheck-green without the native deps via the guarded import below — exactly
-// the lazy-dependency contract used by lib/ocr.ts and lib/onnx.ts.
+// ScanScreen asks isCardDetectAvailable() before loading NativeScanCamera. The
+// guarded require below keeps this module loadable without the native deps.
 
 import { NativeModules } from 'react-native';
 

@@ -1,18 +1,50 @@
 // wishlists.ts — multi-wishlist management.
-// Stored as optcg.wishlists.v2 in AsyncStorage.
+// Stored as optcg.wishlists.v4 in AsyncStorage.
 // Each wishlist has a name, creation date, and a flat map of
 // card+variant entries (code+suffix → WishlistCard).
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Wishlist, WishlistCard } from '../types';
 import { notifyLocalChange } from './syncBus';
+import * as account from './accountData';
+import { mirrorDisk } from './tabSync';
+import { adjust } from './collection';
 
-const STORAGE_KEY = 'optcg.wishlists.v3';
+const STORAGE_KEY = account.DATA_KEYS.wishlists;
+/** v3 = igual shape que v4, pero sin lápidas (borrar era borrar de verdad). */
+const LEGACY_KEY_V3 = 'optcg.wishlists.v3';
 const LEGACY_KEY = 'optcg.wishlists.v2';
 /** Wishlist única pre-multi-wishlist (eliminada 2026-06-06). Ver B-06. */
 const ANCIENT_SINGLE_KEY = 'optcg.wishlist.v1';
 
+/** Cuánto se conserva la lápida de una wishlist borrada. Ver B-17 / mismo
+ *  razonamiento que lib/collection.ts y lib/decks.ts. */
+const TOMBSTONE_TTL_MS = 90 * 24 * 60 * 60 * 1000;
+
 type WishlistMap = Record<string, Wishlist>;
+
+/** ¿Es una lápida (wishlist borrada) en vez de una wishlist real? */
+function isTombstone(wl: Wishlist): boolean {
+  return wl.deleted === true;
+}
+
+function liveOnly(map: WishlistMap): WishlistMap {
+  const out: WishlistMap = {};
+  for (const k of Object.keys(map)) if (!isTombstone(map[k])) out[k] = map[k];
+  return out;
+}
+
+/** Descarta las lápidas ya caducadas (ver TOMBSTONE_TTL_MS). */
+function pruneTombstones(map: WishlistMap): WishlistMap {
+  const cutoff = Date.now() - TOMBSTONE_TTL_MS;
+  const out: WishlistMap = {};
+  for (const k of Object.keys(map)) {
+    const wl = map[k];
+    if (isTombstone(wl) && (wl.updatedAt ?? 0) < cutoff) continue;
+    out[k] = wl;
+  }
+  return out;
+}
 
 /** Forma del `WishlistItem` antiguo, keyed por código base sin variantes. */
 interface LegacyWishlistItem {
@@ -22,8 +54,19 @@ interface LegacyWishlistItem {
   addedAt?: number;
 }
 
+/** Caché completa **incluyendo lápidas**: persistida y consumida por la sync. */
 let cache: WishlistMap | null = null;
+let pendingRead: Promise<WishlistMap> | null = null;
+/** Vista sin lápidas, recalculada en cada escritura. */
+let live: WishlistMap = {};
 const listeners = new Set<() => void>();
+const mirror = mirrorDisk<WishlistMap>(STORAGE_KEY, () => cache, exchangeCache);
+
+/** Trae lo de otras pestañas, si el disco es de la misma cuenta. */
+function refresh(): void {
+  if (account.diskIsMine()) mirror.pull(false);
+}
+mirror.listen(refresh);
 
 /** B-06 — convierte la wishlist única antigua en una wishlist con nombre.
  *  El formato viejo estaba keyed por código base y no tenía variantes, así
@@ -67,10 +110,14 @@ function migrateAncientSingle(raw: string): WishlistMap | null {
 }
 
 // Migración v2 → v3: añade `updatedAt` (sellado a 0 = legacy) para la sync.
+// Migración v3 → v4: añade lápidas — un registro v3 no tiene ninguna, se lee
+// tal cual. Se bumpea la clave para que una app v3 no interprete una lápida
+// como una wishlist de verdad.
 async function loadRaw(): Promise<WishlistMap> {
   const raw = await AsyncStorage.getItem(STORAGE_KEY);
-  if (raw) return JSON.parse(raw) as WishlistMap;
-  const legacy = await AsyncStorage.getItem(LEGACY_KEY);
+  mirror.saw(raw);
+  if (raw) return pruneTombstones(JSON.parse(raw) as WishlistMap);
+  const legacy = (await AsyncStorage.getItem(LEGACY_KEY_V3)) ?? (await AsyncStorage.getItem(LEGACY_KEY));
   if (legacy) {
     const map = JSON.parse(legacy) as WishlistMap;
     for (const k of Object.keys(map)) if (map[k].updatedAt == null) map[k].updatedAt = 0;
@@ -92,14 +139,25 @@ async function loadRaw(): Promise<WishlistMap> {
 }
 
 async function read(): Promise<WishlistMap> {
+  await account.followOtherTabs();
+  refresh();
   if (cache) return cache;
-  try {
-    cache = await loadRaw();
-  } catch (e) {
-    console.warn('[wishlists] read error:', e);
-    cache = {};
-  }
-  return cache;
+  // Una sola lectura en vuelo: si dos arrancan a la vez, la segunda pisaría con
+  // datos viejos lo que se hubiera escrito entre medias.
+  pendingRead ??= account
+    .ready()
+    .then(loadRaw)
+    .catch((e) => {
+      console.warn('[wishlists] read error:', e);
+      return {} as WishlistMap;
+    })
+    .then((map) => {
+      pendingRead = null;
+      cache = map;
+      live = liveOnly(map);
+      return map;
+    });
+  return pendingRead;
 }
 
 /** Marca de tiempo del último cambio de una wishlist (mutador interno). */
@@ -109,8 +167,16 @@ function touch(wl: Wishlist): Wishlist {
 
 async function write(map: WishlistMap, emit = true): Promise<void> {
   cache = map;
+  live = liveOnly(map);
   try {
-    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(map));
+    await account.whenWritable();
+    // `cache` y no `map`: tras un cambio de cuenta, `map` sería de la anterior.
+    if (!account.changedElsewhere()) {
+      if (account.diskIsMine()) mirror.pull(true);
+      const raw = JSON.stringify(cache);
+      await AsyncStorage.setItem(STORAGE_KEY, raw);
+      mirror.saw(raw);
+    }
   } catch (e) {
     console.warn('[wishlists] write error:', e);
   }
@@ -118,10 +184,42 @@ async function write(map: WishlistMap, emit = true): Promise<void> {
   if (emit) notifyLocalChange('wishlists');
 }
 
-/** Reemplaza todas las wishlists (usado por la sync). No re-emite al bus. */
+/** Reemplaza todas las wishlists (usado por la sync, incluye lápidas). No re-emite al bus. */
 export async function replaceAllFromSync(wishlists: Wishlist[]): Promise<void> {
   const map: WishlistMap = {};
   for (const wl of wishlists) map[wl.id] = wl;
+  await write(map, false);
+}
+
+/** Pone los datos de otra cuenta en memoria y devuelve los que había. No
+ *  escribe en disco: de eso se encarga lib/accountSwap.ts. */
+export function exchangeCache(next: WishlistMap): WishlistMap {
+  const previous = cache ?? {};
+  cache = next;
+  live = liveOnly(next);
+  listeners.forEach((l) => l());
+  return previous;
+}
+
+account.onAccountChanged((disk) => {
+  mirror.saw(disk(STORAGE_KEY));
+  exchangeCache(JSON.parse(disk(STORAGE_KEY) ?? '{}'));
+});
+
+/**
+ * Todo, **incluyendo lápidas**, esperando a la lectura del disco. Sólo para
+ * lib/sync.ts: sin la espera, un reconcile al arrancar veía "vacío", pisaba lo
+ * local con el servidor y resucitaba lo borrado (B-19).
+ */
+export async function loadForSync(): Promise<Wishlist[]> {
+  return Object.values(await read());
+}
+
+/** La sync anota qué versiones están ya en el servidor. No toca ediciones
+ *  hechas mientras se subían ni re-emite al bus. */
+export async function markSynced(ids: Map<string, number>, user: string): Promise<void> {
+  const map = { ...(await read()) };
+  for (const [id, at] of ids) if (map[id]) map[id] = { ...map[id], synced: { user, at } };
   await write(map, false);
 }
 
@@ -133,20 +231,21 @@ export function wishCardKey(code: string, suffix: string): string {
 // ─── Wishlist CRUD ─────────────────────────────────────────────────────────
 
 export async function listWishlists(): Promise<Wishlist[]> {
-  const map = await read();
-  return Object.values(map).sort((a, b) => a.createdAt - b.createdAt);
+  await read();
+  return Object.values(live).sort((a, b) => a.createdAt - b.createdAt);
 }
 
 export async function getWishlist(id: string): Promise<Wishlist | null> {
   const map = await read();
-  return map[id] ?? null;
+  const wl = map[id];
+  return wl && !isTombstone(wl) ? wl : null;
 }
 
 export async function createWishlist(name: string): Promise<Wishlist> {
   const map = { ...(await read()) };
   const now = Date.now();
   const wl: Wishlist = {
-    id: `wl_${now}`,
+    id: `wl_${now}_${Math.random().toString(36).slice(2, 8)}`,
     name: name.trim() || 'Wishlist',
     cards: {},
     createdAt: now,
@@ -159,21 +258,32 @@ export async function createWishlist(name: string): Promise<Wishlist> {
 
 export async function renameWishlist(id: string, name: string): Promise<void> {
   const map = { ...(await read()) };
-  if (!map[id]) return;
+  if (!map[id] || isTombstone(map[id])) return;
   map[id] = touch({ ...map[id], name: name.trim() });
   await write(map);
 }
 
+/** Borra una wishlist localmente. Deja una lápida (B-19) en vez de borrar de
+ *  verdad, para que la sync no la resucite al ver la fila del servidor. */
 export async function deleteWishlist(id: string): Promise<void> {
   const map = { ...(await read()) };
-  delete map[id];
+  if (!map[id]) return;
+  map[id] = {
+    id,
+    name: '',
+    cards: {},
+    createdAt: map[id].createdAt,
+    updatedAt: Date.now(),
+    deleted: true,
+    synced: map[id].synced,
+  };
   await write(map);
 }
 
 /** Remove all cards from a wishlist (keep the wishlist itself). */
 export async function wipeWishlist(id: string): Promise<void> {
   const map = { ...(await read()) };
-  if (!map[id]) return;
+  if (!map[id] || isTombstone(map[id])) return;
   map[id] = touch({ ...map[id], cards: {} });
   await write(map);
 }
@@ -188,7 +298,7 @@ export async function addCard(
   needed: number,
 ): Promise<void> {
   const map = { ...(await read()) };
-  if (!map[wishlistId]) return;
+  if (!map[wishlistId] || isTombstone(map[wishlistId])) return;
   const key = wishCardKey(code, suffix);
   const existing = map[wishlistId].cards[key];
   map[wishlistId] = touch({
@@ -208,7 +318,7 @@ export async function addCard(
 
 export async function removeCard(wishlistId: string, code: string, suffix: string): Promise<void> {
   const map = { ...(await read()) };
-  if (!map[wishlistId]) return;
+  if (!map[wishlistId] || isTombstone(map[wishlistId])) return;
   const cards = { ...map[wishlistId].cards };
   delete cards[wishCardKey(code, suffix)];
   map[wishlistId] = touch({ ...map[wishlistId], cards });
@@ -223,7 +333,7 @@ export async function adjustNeeded(
   delta: number,
 ): Promise<void> {
   const map = { ...(await read()) };
-  if (!map[wishlistId]) return;
+  if (!map[wishlistId] || isTombstone(map[wishlistId])) return;
   const key = wishCardKey(code, suffix);
   const current = map[wishlistId].cards[key]?.needed ?? 0;
   const next = current + delta;
@@ -255,6 +365,43 @@ export async function setNeeded(
     return;
   }
   await addCard(wishlistId, code, suffix, needed);
+}
+
+/** Cartas con un "La tengo" en curso (o recién hecho): frena el doble toque. */
+const acquiring = new Set<string>();
+const ACQUIRE_COOLDOWN_MS = 700;
+
+/**
+ * "La tengo": suma a la colección una copia de ESA variante. `needed` es el
+ * total que quieres tener (la pantalla le resta lo que posees), así que no se
+ * descuenta: la entrada sale de la wishlist cuando ya tienes `needed` copias de
+ * la variante. Devuelve cómo deshacerlo, o null si no se hizo nada.
+ */
+export async function acquireCard(
+  wishlistId: string,
+  code: string,
+  suffix: string,
+): Promise<{ removed: boolean; undo: () => Promise<void> } | null> {
+  const key = wishCardKey(code, suffix);
+  const lock = `${wishlistId}:${key}`;
+  if (acquiring.has(lock)) return null;
+  acquiring.add(lock);
+  try {
+    const entry = (await getWishlist(wishlistId))?.cards[key];
+    if (!entry) return null;
+    const count = await adjust(code, suffix, 1);
+    const removed = count >= entry.needed;
+    if (removed) await removeCard(wishlistId, code, suffix);
+    return {
+      removed,
+      undo: async () => {
+        await adjust(code, suffix, -1);
+        if (removed) await addCard(wishlistId, code, suffix, entry.needed);
+      },
+    };
+  } finally {
+    setTimeout(() => acquiring.delete(lock), ACQUIRE_COOLDOWN_MS);
+  }
 }
 
 // ─── Query helpers ─────────────────────────────────────────────────────────
@@ -290,7 +437,7 @@ export function getEntriesForCard(code: string): Array<{ wishlistId: string; ent
 /** getCachedWishlists — synchronous read from cache for renders. */
 export function getCachedWishlists(): Wishlist[] {
   if (!cache) return [];
-  return Object.values(cache).sort((a, b) => a.createdAt - b.createdAt);
+  return Object.values(live).sort((a, b) => a.createdAt - b.createdAt);
 }
 
 // ─── Pub/sub ───────────────────────────────────────────────────────────────

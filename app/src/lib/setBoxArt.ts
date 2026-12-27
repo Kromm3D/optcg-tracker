@@ -5,6 +5,7 @@
 // resto cae a un fallback temático (ver components/SetBanner.tsx).
 
 import { imageUrl } from './images';
+import { localImageUri } from './imageStore';
 
 type BoxArtManifest = { sets: string[]; versions?: Record<string, number> };
 
@@ -18,6 +19,22 @@ export function hasBoxArt(setCode: string): boolean {
   return SETS_WITH_BOX_ART.has(setCode);
 }
 
+/** Códigos de set que tienen box art (los del manifiesto). Lo usa el pack
+ *  offline para meter también el box art en la descarga. */
+export function boxArtSetCodes(): string[] {
+  return manifest.sets ?? [];
+}
+
+/** Ruta local ('images/boxart/<fichero>') del box art de un set, o '' si no
+ *  tiene. Única fuente del nombre de fichero: la comparten boxArtUrl y el
+ *  pack offline. */
+export function boxArtLocalPath(setCode: string): string {
+  if (!hasBoxArt(setCode)) return '';
+  const version = manifest.versions?.[setCode];
+  const file = version ? `${setCode}.${version}.webp` : `${setCode}.webp`;
+  return `images/boxart/${file}`;
+}
+
 /** URL del CDN para el box art de un set, o '' si no existe.
  *  La versión va en el NOMBRE DE FICHERO (`{code}.{version}.webp`), no en un
  *  query `?v=`. jsDelivr resuelve `@main` a un commit y cachea esa resolución
@@ -26,8 +43,7 @@ export function hasBoxArt(setCode: string): boolean {
  *  ningún edge ni navegador → fuerza una resolución fresca. Fallback al nombre
  *  plano `{code}.webp` para manifiestos antiguos sin `versions`. */
 export function boxArtUrl(setCode: string): string {
-  if (!hasBoxArt(setCode)) return '';
-  const version = manifest.versions?.[setCode];
-  const file = version ? `${setCode}.${version}.webp` : `${setCode}.webp`;
-  return imageUrl(`images/boxart/${file}`);
+  const path = boxArtLocalPath(setCode);
+  if (!path) return '';
+  return localImageUri(path) || imageUrl(path);
 }

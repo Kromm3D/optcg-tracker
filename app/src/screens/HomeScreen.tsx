@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -20,6 +21,7 @@ import { getPortfolio } from '../lib/portfolio';
 import { ReleaseCalendar } from '../components/ReleaseCalendar';
 import { formatEur } from '../lib/currency';
 import { isFeatureEnabled } from '../lib/settings';
+import { useHasEntitlement } from '../lib/entitlements';
 import {
   checkAlerts,
   getTriggeredAlerts,
@@ -29,6 +31,7 @@ import {
 import { listDecks } from '../lib/decks';
 import { useT } from '../lib/i18n';
 import { SetUpdateBanner } from '../components/SetUpdateBanner';
+import { ImagePackBanner } from '../components/ImagePackBanner';
 import { VaultValueCard } from '../components/VaultValueCard';
 
 // ─── Small inline SVG icons for tiles ────────────────────────────────────────
@@ -155,6 +158,7 @@ export function HomeScreen({ navigation }: HomeScreenProps) {
   const insets = useSafeAreaInsets();
   const [tick, setTick] = useState(0);
   const [deckCount, setDeckCount] = useState(0);
+  const hasCloud = useHasEntitlement('cloud');
 
   useEffect(() => {
     listDecks().then((d) => setDeckCount(d.length));
@@ -240,6 +244,7 @@ export function HomeScreen({ navigation }: HomeScreenProps) {
         showsVerticalScrollIndicator={false}
       >
       <SetUpdateBanner />
+      <ImagePackBanner />
 
       {/* Hero tile */}
       <HeroTile
@@ -250,11 +255,14 @@ export function HomeScreen({ navigation }: HomeScreenProps) {
       />
 
       {/* Vault value over time */}
-      <VaultValueCard currentValue={stats.vaultValue} />
+      <VaultValueCard
+        currentValue={stats.vaultValue}
+        onOpenPremium={() => navigation.navigate('Premium')}
+      />
 
       {/* Alertas de precio disparadas. Aparece sólo si hay alguna: sin push
           (expo-notifications no está instalado) este banner ES el aviso. */}
-      {isFeatureEnabled('priceAlerts') && triggeredAlerts.length > 0 && (
+      {isFeatureEnabled('priceAlerts') && hasCloud && triggeredAlerts.length > 0 && (
         <View style={s.alertCard}>
           <View style={s.alertHead}>
             <Icon name="bolt" size={16} color={colors.accent} />
@@ -295,6 +303,7 @@ export function HomeScreen({ navigation }: HomeScreenProps) {
           onPress={() => navigation.navigate('Decks')}
           accent
         />
+        {Platform.OS !== 'web' && (
         <SectionTile
           icon="scan"
           label={t('home.scan')}
@@ -302,6 +311,7 @@ export function HomeScreen({ navigation }: HomeScreenProps) {
           onPress={() => navigation.navigate('Scan')}
           isNew
         />
+        )}
         <SectionTile
           icon="sets"
           label={t('home.sets')}
@@ -319,6 +329,7 @@ export function HomeScreen({ navigation }: HomeScreenProps) {
           onPress={() => navigation.navigate('Settings')}
         />
       </View>
+      {Platform.OS === 'web' && <Text style={s.webDisclaimer}>{t('web.disclaimer')}</Text>}
       </ScrollView>
     </View>
   );
@@ -327,6 +338,14 @@ export function HomeScreen({ navigation }: HomeScreenProps) {
 // ─── Styles ───────────────────────────────────────────────────────────────────
 
 const s = StyleSheet.create({
+  webDisclaimer: {
+    marginTop: 24,
+    textAlign: 'center',
+    fontSize: 12,
+    lineHeight: 17,
+    color: colors.textDim,
+    fontFamily: fonts.ui,
+  },
   alertCard: {
     backgroundColor: colors.surface,
     borderWidth: 1,

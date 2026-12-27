@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   FlatList,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -161,6 +162,7 @@ export function BrowseScreen({ navigation }: BrowseScreenProps) {
         <View style={s.search}>
           {/* Scan: la cámara vive ahora en la barra de búsqueda (antes era el
               FAB central). Rojo + glow para que siga siendo la acción estrella. */}
+          {Platform.OS !== 'web' && (
           <Pressable
             onPress={() => navigation.navigate('Scan')}
             accessibilityRole="button"
@@ -169,6 +171,7 @@ export function BrowseScreen({ navigation }: BrowseScreenProps) {
           >
             <Icon name="camera" size={20} color={colors.onRed} stroke={2} />
           </Pressable>
+          )}
           <Icon name="search" size={19} color={colors.textMut} />
           <TextInput
             value={q}
@@ -275,8 +278,8 @@ export function BrowseScreen({ navigation }: BrowseScreenProps) {
               </Pressable>
             );
           })}
-          <ColumnsToggle />
         </ScrollView>
+        <ColumnsToggle compact />
       </View>
 
       <FlatList
@@ -286,7 +289,7 @@ export function BrowseScreen({ navigation }: BrowseScreenProps) {
         numColumns={columns}
         extraData={extraData}
         columnWrapperStyle={{ gap, paddingHorizontal: hPadding }}
-        contentContainerStyle={{ paddingVertical: 8, paddingBottom: selectMode ? 180 : 110, gap }}
+        contentContainerStyle={{ paddingVertical: 8, paddingBottom: selectMode ? 220 : 110, gap }}
         initialNumToRender={20}
         maxToRenderPerBatch={20}
         windowSize={5}
@@ -295,7 +298,7 @@ export function BrowseScreen({ navigation }: BrowseScreenProps) {
       />
 
       {selectMode && (
-        <BulkActionBar count={selectedList.length} onClear={clearSel} onPick={setBulkTarget} bottomGap={84} />
+        <BulkActionBar count={selectedList.length} onClear={clearSel} onPick={setBulkTarget} />
       )}
 
       <BulkTargetSheet

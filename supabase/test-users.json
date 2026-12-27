@@ -1,0 +1,7 @@
+{
+  "_nota": "SOLO para el Supabase LOCAL (127.0.0.1:54321). Nunca usar contra el proyecto real.",
+  "users": [
+    {"email": "ana@test.local", "password": "LocalTest-Ana-2026!", "username": "ana_test"},
+    {"email": "ben@test.local", "password": "LocalTest-Ben-2026!", "username": "ben_test"}
+  ]
+}

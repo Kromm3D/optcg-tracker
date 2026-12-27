@@ -5,8 +5,15 @@ build_card_database.py
 Construye la base de datos de cartas de One Piece TCG scrapeando el SITIO
 OFICIAL (https://en.onepiece-cardgame.com/cardlist/) y genera:
 
-  - data/index.json               -> índice de todas las cartas y sus variantes
-  - images/<SET>/<CODE>[_pN].webp -> imágenes (descarga opcional en paralelo)
+  - data/index.json  -> índice de todas las cartas y sus variantes (incluye
+                         `image_source`, la URL oficial de cada imagen)
+  - data/hashes.json -> hash perceptual por variante, para el escáner offline
+
+Este script YA NO descarga ni commitea ninguna imagen de carta al repo — solo
+se scrapea/guarda la URL oficial (`image_source`). La app pide esa imagen
+directamente al sitio oficial la primera vez que hace falta y la guarda en su
+propio almacenamiento local (ver app/src/lib/imageStore.ts); nosotros no
+redistribuimos el arte con copyright en ningún CDN propio.
 
 Diseño en DOS FASES SEPARADAS:
 
@@ -19,39 +26,30 @@ Diseño en DOS FASES SEPARADAS:
        agrupando variantes (alt art / parallel) por código base.
     Guarda el índice en disco al terminar. Pausa cortés entre series.
 
-  Fase 2 (download_images):
-    Recorre el índice y descarga las imágenes oficiales en PARALELO. Salta las
-    que ya existen en disco (reanudable). DURANTE LA DESCARGA: redimensiona a
-    max 480px ancho, guarda como WebP q80 (≈40% más pequeño que JPEG 82 al
-    mismo nivel de calidad visual). WebP soporta transparencia nativamente.
-    Por defecto NO hace falta: el repo ya trae las imágenes; esta fase solo es
-    útil para sets nuevos o después de --wipe.
-
-  Fase 3 (build_hashes):
-    Recorre el índice y las imágenes descargadas para calcular un *average hash*
-    de 64 bits por variante (hash_size=8). Lo guarda en data/hashes.json.
-    Este fichero se copia a app/src/data/ para que el escáner de arte pueda
-    comparar fotos de cámara contra la base de datos sin red ni ML.
+  Fase 2 (build_hashes):
+    Recorre el índice y descarga cada imagen SOLO en memoria (nunca a disco
+    del repo) para calcular su *average hash* y guardarlo en data/hashes.json.
+    Con --only-missing reutiliza los hashes ya calculados y solo descarga/
+    procesa los que faltan (modo CI: un set nuevo son ~120 imágenes temporales,
+    no el catálogo entero).
 
 USO:
     pip install requests beautifulsoup4 pillow imagehash
-    python build_card_database.py                    # las 3 fases (pregunta si wipe)
+    python build_card_database.py                    # las 2 fases (pregunta si wipe)
     python build_card_database.py --index-only       # solo fase 1 (metadatos)
-    python build_card_database.py --images-only      # solo fase 2 (usa index.json existente)
-    python build_card_database.py --hashes-only      # solo fase 3 (genera hashes.json)
+    python build_card_database.py --hashes-only      # solo fase 2 (genera hashes.json)
     python build_card_database.py --hashes-only --only-missing   # idem, sólo los que faltan (CI)
-    python build_card_database.py --workers 16       # ajustar paralelismo (defecto 8)
     python build_card_database.py --wipe             # borrar index anterior sin preguntar
 """
 
 import argparse
 import collections
+import datetime
 import io
 import json
 import re
 import sys
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from urllib.parse import urljoin
 
@@ -217,6 +215,12 @@ def _html_of(resp):
     return resp.text
 
 
+_PRODUCT_KIND_RE = re.compile(
+    r"^(?:(?:BOOSTER PACK|EXTRA BOOSTER|PREMIUM BOOSTER|ULTRA DECK|STARTER DECK(?: EX)?)\s*)(?=-)",
+    re.IGNORECASE,
+)
+
+
 def clean_set_name(raw):
     """De '-THE TIME OF BATTLE- [OP-16]' deja 'THE TIME OF BATTLE'."""
     if not raw:
@@ -224,6 +228,8 @@ def clean_set_name(raw):
     s = raw.strip()
     # Quitar el sufijo entre corchetes [OP-16]
     s = re.sub(r"\[[^\]]*\]\s*$", "", s).strip()
+    # Los productos nuevos anteponen el tipo: "BOOSTER PACK -NOMBRE-"
+    s = _PRODUCT_KIND_RE.sub("", s)
     # Quitar guiones decorativos de los extremos
     s = s.strip("-").strip()
     return s
@@ -269,39 +275,16 @@ def variant_label(suffix, rarity):
     return f"Variante ({s})"
 
 
-# ---------------------------------------------------------------------------
-# Resolución de la imagen local contra los ficheros que ya hay en el repo
-# ---------------------------------------------------------------------------
-_LOCAL_INDEX_CACHE = {}
-
-
-def _local_files_for_set(set_prefix):
-    """Mapa {stem -> ruta_relativa} de los ficheros existentes en images/<SET>/."""
-    if set_prefix in _LOCAL_INDEX_CACHE:
-        return _LOCAL_INDEX_CACHE[set_prefix]
-    mapping = {}
-    set_dir = IMAGES_DIR / set_prefix
-    if set_dir.is_dir():
-        for f in set_dir.iterdir():
-            if f.is_file():
-                mapping[f.stem] = f"images/{set_prefix}/{f.name}"
-    _LOCAL_INDEX_CACHE[set_prefix] = mapping
-    return mapping
-
-
 def resolve_image_local(code, suffix, img_url):
-    """Devuelve la ruta local de la imagen para esta variante.
-
-    Prioridad: si ya existe un fichero en images/<SET>/ con el mismo stem
-    (<code><suffix>), usamos ESE (compatibilidad con .jpg existentes servidos
-    via jsDelivr). Si no existe (imagen nueva), usamos .webp."""
-    set_prefix = set_prefix_of(code)
-    stem = f"{code}{suffix}"
-    existing = _local_files_for_set(set_prefix).get(stem)
-    if existing:
-        return existing
-    # Nueva imagen → WebP
-    return f"images/{set_prefix}/{stem}.webp"
+    """Ruta sugerida para el almacenamiento LOCAL de la app (no una ruta en
+    este repo — ya no commiteamos imágenes de carta). `app/src/lib/imageStore.ts`
+    espera exactamente la forma "<SET>/<fichero>" (isValidRel exige las dos
+    partes) para nombrar el fichero que descarga y guarda en su propio disco
+    — no cambiar esta forma sin tocar imageStore.ts a la vez. Mantiene
+    `.webp` aunque la fuente real (`image_source`) sea PNG: es solo el nombre
+    con el que la app guarda el fichero descargado, no el formato del byte a
+    byte (expo-image decodifica por contenido, no por extensión)."""
+    return f"{set_prefix_of(code)}/{code}{suffix}.webp"
 
 
 # ---------------------------------------------------------------------------
@@ -541,6 +524,10 @@ def parse_cards(html, page_url):
         block_txt = _div_text(dl, ".block")
         feature_txt = _div_text(dl, ".feature")
         effect_txt = _div_text(dl, ".text")
+        # El sitio mete dentro de .getInfo los botones "CARDS" y "Product
+        # Information"; sin quitarlos acaban pegados al nombre del set.
+        for btns in dl.select(".getInfo .getInfoBtnCol"):
+            btns.decompose()
         getinfo_txt = _div_text(dl, ".getInfo")
 
         attr_el = dl.select_one(".attribute i")
@@ -682,6 +669,29 @@ def enrich_set_meta_with_names(index, set_meta):
     return set_meta
 
 
+def compute_newest_set(set_meta, today=None):
+    """Código del booster principal (OPnn) más reciente ya publicado, para meta.json.
+
+    No vale el release_order mínimo global: el desplegable del sitio agrupa por
+    tipo de producto, así que el 0 es un PRB y no el último lanzamiento. Dentro
+    de los boosters principales sí va del más nuevo al más antiguo. Se ignoran
+    los anunciados sin cartas (release_order 999) y los de fecha futura; la
+    mayoría de sets no traen fecha, así que no se puede ordenar por ella.
+    """
+    today = today or datetime.date.today()
+
+    def released(info):
+        if info.get("release_order", 999) >= 999:
+            return False
+        raw = info.get("release_date")
+        return not raw or datetime.datetime.strptime(raw, "%d/%m/%Y").date() <= today
+
+    listed = [c for c, info in set_meta.items() if released(info)]
+    main = [c for c in listed if re.fullmatch(r"OP\d+", c)]
+    pool = main or listed or list(set_meta)
+    return min(pool, key=lambda c: set_meta[c]["release_order"]) if pool else None
+
+
 def save_index(index, set_meta=None):
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     set_meta = set_meta or {}
@@ -702,7 +712,7 @@ def save_index(index, set_meta=None):
 
     # meta.json: ficherito aparte para que el cliente compruebe si hay una
     # versión nueva sin tener que descargar los ~3-4MB de index.json entero.
-    newest_set = min(set_meta, key=lambda c: set_meta[c]["release_order"]) if set_meta else None
+    newest_set = compute_newest_set(set_meta)
     meta_payload = {
         "schema_version": INDEX_SCHEMA_VERSION,
         "version": version,
@@ -922,24 +932,10 @@ def resize_if_needed(img, max_width=MAX_IMG_WIDTH):
 
 
 # ---------------------------------------------------------------------------
-# FASE 2 — Descargar imágenes en paralelo
+# Descarga de una imagen a disco — usado hoy SOLO por el box art de sets
+# (fetch_box_art), que sí seguimos sirviendo desde el repo (arte de portada,
+# no el arte de cada carta). El catálogo de cartas ya no pasa por aquí.
 # ---------------------------------------------------------------------------
-def collect_download_tasks(index):
-    """Aplana el índice en una lista (url, ruta_local) de imágenes pendientes."""
-    tasks = []
-    for code, entry in index.items():
-        for v in entry.get("variants", []):
-            url = v.get("image_source")
-            rel = v.get("image_local")
-            if not url or not rel:
-                continue
-            dest = ROOT / rel
-            if dest.exists() and dest.stat().st_size > 0:
-                continue  # ya descargada → reanudable
-            tasks.append((url, dest))
-    return tasks
-
-
 def download_one(session, url, dest):
     """Descarga, redimensiona y guarda una imagen como WebP.
 
@@ -966,49 +962,6 @@ def download_one(session, url, dest):
         return True, None
     except Exception as e:
         return False, str(e)
-
-
-def download_all(index, workers=8):
-    tasks = collect_download_tasks(index)
-    if not tasks:
-        print("[OK] Nada que descargar (todas las imágenes ya están en disco).")
-        return
-
-    print(f"[*] {len(tasks)} imágenes pendientes → WebP {WEBP_QUALITY}q / {MAX_IMG_WIDTH}px · {workers} hilos")
-    session = make_session()
-    done = 0
-    failed = []
-    start = time.time()
-
-    with ThreadPoolExecutor(max_workers=workers) as ex:
-        futures = {ex.submit(download_one, session, url, dest): (url, dest)
-                   for url, dest in tasks}
-        for fut in as_completed(futures):
-            url, dest = futures[fut]
-            ok, err = fut.result()
-            done += 1
-            if not ok:
-                failed.append((url, err))
-            if done % 25 == 0 or done == len(tasks):
-                rate = done / max(time.time() - start, 0.1)
-                print(f"  {done}/{len(tasks)}  ({rate:.1f}/s)  fallos: {len(failed)}")
-
-    if failed:
-        print(f"\n[!] {len(failed)} descargas fallaron. Vuelve a ejecutar para reintentar.")
-        for u, e in failed[:5]:
-            print(f"    · {u}  ->  {e}")
-        if len(failed) > 5:
-            print(f"    · ... y {len(failed) - 5} más")
-    else:
-        print("\n[OK] Todas las imágenes descargadas y comprimidas.")
-
-    # Actualizar el índice para que todas las rutas apunten a .webp
-    print("[*] Actualizando index.json para apuntar a imágenes .webp...")
-    for code, entry in index.items():
-        for variant in entry.get("variants", []):
-            loc = variant.get("image_local", "")
-            if loc and not loc.endswith(".webp"):
-                variant["image_local"] = loc.rsplit(".", 1)[0] + ".webp"
 
 
 # ---------------------------------------------------------------------------
@@ -1114,21 +1067,24 @@ def _load_existing_hashes():
     return payload.get("hashes", {})
 
 
-def build_hashes(index, only_missing=False):
+def build_hashes(index, session=None, only_missing=False):
     """Calcula el rgb_average_hash (3 × HASH_SIZE² bits) de cada variante.
 
-    Con `only_missing` reutiliza los hashes ya calculados y sólo procesa las
-    variantes que faltan. Es el modo pensado para CI: un set nuevo son ~120
-    imágenes en vez de las ~4600 del catálogo entero. Las claves que ya no
-    están en el índice se descartan igualmente, así que el fichero no acumula
-    basura de cartas retiradas.
+    Ya no leemos imágenes del repo (no las commiteamos): cada variante que
+    falta se descarga en memoria desde `image_source`, se hashea y se
+    descarta — nunca se escribe a disco. Con `only_missing` reutiliza los
+    hashes ya calculados y sólo descarga/procesa las variantes que faltan
+    (modo CI: un set nuevo son ~120 descargas temporales, no el catálogo
+    entero). Las claves que ya no están en el índice se descartan igualmente,
+    así que el fichero no acumula basura de cartas retiradas.
     """
     if imagehash is None:
         print("[!] Falta 'imagehash'. Instálalo con:  pip install imagehash")
         print("    Saltando generación de hashes.")
         return
 
-    print(f"[FASE 3] Generando hashes perceptuales (rgb_average_hash_artcrop_norm {ART_CROP}, 3×{HASH_SIZE}×{HASH_SIZE})")
+    session = session or make_session()
+    print(f"[FASE 2] Generando hashes perceptuales (rgb_average_hash_artcrop_norm {ART_CROP}, 3×{HASH_SIZE}×{HASH_SIZE})")
     known = _load_existing_hashes() if only_missing else {}
     if only_missing:
         print(f"[*] Modo incremental: {len(known)} hashes ya en disco.")
@@ -1142,20 +1098,22 @@ def build_hashes(index, only_missing=False):
                 hashes[key] = known[key]
                 reused += 1
                 continue
-            rel = v.get("image_local", "")
-            if not rel:
-                skipped += 1
-                continue
-            img_path = ROOT / rel
-            if not img_path.exists():
+            url = v.get("image_source")
+            if not url:
                 skipped += 1
                 continue
             try:
-                img = PILImage.open(img_path)
+                r = session.get(url, timeout=HTTP_TIMEOUT)
+                if not (r.ok and r.content):
+                    skipped += 1
+                    print(f"    [!] {code}{v['suffix']}: HTTP {r.status_code}")
+                    continue
+                img = PILImage.open(io.BytesIO(r.content))
                 hashes[key] = rgb_average_hash(img)
             except Exception as e:
                 skipped += 1
                 print(f"    [!] {code}{v['suffix']}: {e}")
+            time.sleep(REQUEST_DELAY)
 
     payload = {
         "hash_algo": "rgb_average_hash_artcrop_norm",
@@ -1183,20 +1141,18 @@ def build_hashes(index, only_missing=False):
 # Main
 # ---------------------------------------------------------------------------
 def main():
-    parser = argparse.ArgumentParser(description="Constructor de base de datos OPTCG (sitio oficial, 3 fases).")
+    parser = argparse.ArgumentParser(description="Constructor de base de datos OPTCG (sitio oficial, 2 fases).")
     parser.add_argument("--index-only", action="store_true", help="Solo construir el índice (metadatos).")
-    parser.add_argument("--images-only", action="store_true", help="Solo descargar imágenes (usa index.json existente).")
     parser.add_argument("--hashes-only", action="store_true", help="Solo generar hashes perceptuales (usa index.json existente).")
     parser.add_argument("--only-missing", action="store_true",
                         help="Con --hashes-only: reutiliza los hashes ya calculados y sólo procesa los que faltan (modo CI).")
-    parser.add_argument("--workers", type=int, default=8, help="Hilos paralelos para descargar (defecto 8).")
     parser.add_argument("--wipe", action="store_true", help="Borrar index.json anterior sin preguntar.")
     parser.add_argument("--no-boxart", action="store_true", help="No intentar descargar box art de /products/.")
     args = parser.parse_args()
 
-    exclusive = sum([args.index_only, args.images_only, args.hashes_only])
+    exclusive = sum([args.index_only, args.hashes_only])
     if exclusive > 1:
-        print("[!] --index-only, --images-only y --hashes-only son mutuamente excluyentes.")
+        print("[!] --index-only y --hashes-only son mutuamente excluyentes.")
         sys.exit(2)
 
     print("=" * 60)
@@ -1210,12 +1166,11 @@ def main():
         print("\n[DONE]")
         return
 
-    # Si --index-only (o no --images-only), preguntar sobre el wipe si el index existe
-    if not args.images_only and INDEX_PATH.exists():
+    # Preguntar sobre el wipe si el index existe
+    if INDEX_PATH.exists():
         if args.wipe:
             print(f"\n[*] --wipe activo: eliminando {INDEX_PATH}")
             INDEX_PATH.unlink()
-            _LOCAL_INDEX_CACHE.clear()
         else:
             print(f"\n[!] Ya existe {INDEX_PATH}")
             # Sin terminal (CI, cron, tubería) no hay a quién preguntar: `input`
@@ -1231,42 +1186,33 @@ def main():
             if ans in ("s", "si", "yes", "y"):
                 print("    Eliminando...")
                 INDEX_PATH.unlink()
-                _LOCAL_INDEX_CACHE.clear()
             else:
                 print("    Manteniendo el índice existente (se sobrescribirá con los datos nuevos).")
 
     # Fase 1
-    if not args.images_only:
-        session = make_session()
-        print("\n[FASE 1] Scrapeando el sitio oficial")
-        cards, set_meta = scrape_all(session)
-        print(f"[*] Total recogido: {len(cards)} entradas (variantes incluidas)")
-        if not cards:
-            print("[!] Sin datos. Revisa la conexión o si cambió el HTML del sitio.")
-            sys.exit(1)
-        index = build_index(cards)
-        save_index(index, set_meta)
-        with_variants = sum(1 for c in index.values() if len(c["variants"]) > 1)
-        print(f"     Códigos únicos: {len(index)} · con variantes: {with_variants}")
+    session = make_session()
+    print("\n[FASE 1] Scrapeando el sitio oficial")
+    cards, set_meta = scrape_all(session)
+    print(f"[*] Total recogido: {len(cards)} entradas (variantes incluidas)")
+    if not cards:
+        print("[!] Sin datos. Revisa la conexión o si cambió el HTML del sitio.")
+        sys.exit(1)
+    index = build_index(cards)
+    save_index(index, set_meta)
+    with_variants = sum(1 for c in index.values() if len(c["variants"]) > 1)
+    print(f"     Códigos únicos: {len(index)} · con variantes: {with_variants}")
 
-        if not args.no_boxart:
-            try:
-                print("\n[FASE 1.5] Box art de sets vigentes")
-                fetch_box_art(session, set(set_meta.keys()))
-            except Exception as e:
-                print(f"[!] Box art falló (no crítico, se continúa): {e}")
-    else:
-        index = load_index()
+    if not args.no_boxart:
+        try:
+            print("\n[FASE 1.5] Box art de sets vigentes")
+            fetch_box_art(session, set(set_meta.keys()))
+        except Exception as e:
+            print(f"[!] Box art falló (no crítico, se continúa): {e}")
 
     # Fase 2
     if not args.index_only:
-        print("\n[FASE 2] Descargando imágenes en paralelo")
-        download_all(index, workers=args.workers)
-
-    # Fase 3
-    if not args.index_only and not args.images_only:
         print()
-        build_hashes(index)
+        build_hashes(index, session=session)
 
     print("\n[DONE]")
 

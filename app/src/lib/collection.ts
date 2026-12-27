@@ -5,10 +5,13 @@
 // distinguir variantes de la misma carta (ej. "OP01-001" vs "OP01-001_p1").
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Platform } from 'react-native';
 import type { CardCondition, CardLanguage, CollectionItem, GradedInfo } from '../types';
 import { notifyLocalChange } from './syncBus';
+import * as account from './accountData';
+import { mirrorDisk } from './tabSync';
 
-const STORAGE_KEY = 'optcg.collection.v4';
+const STORAGE_KEY = account.DATA_KEYS.collection;
 /** v3 = igual shape que v4, pero sin tombstones (borrar era borrar de verdad). */
 const LEGACY_KEY_V3 = 'optcg.collection.v3';
 /** v2 = igual shape que v3 salvo los metadatos físicos, todos opcionales. */
@@ -50,6 +53,32 @@ let live: CollectionMap = {};
 let pendingRead: Promise<CollectionMap> | null = null;
 const listeners = new Set<() => void>();
 let writeTimer: ReturnType<typeof setTimeout> | null = null;
+/** En web se escribe enseguida: así otra pestaña no parte de una copia vieja. */
+const WRITE_DELAY_MS = Platform.OS === 'web' ? 0 : 300;
+const mirror = mirrorDisk<CollectionMap>(STORAGE_KEY, () => cache, exchangeCache);
+
+/** Trae lo de otras pestañas, si el disco es de la misma cuenta. */
+function refresh(): void {
+  if (account.diskIsMine()) mirror.pull(writeTimer !== null);
+}
+mirror.listen(refresh);
+
+/** Escribe ya lo que esté pendiente del debounce. En web, cerrar o recargar la
+ *  pestaña dentro de los 300 ms perdía el último toque; en nativo el sistema
+ *  no mata el JS en caliente, así que solo se engancha en web. */
+function flushPendingWrite(): void {
+  if (!writeTimer || !cache || account.changedElsewhere()) return;
+  clearTimeout(writeTimer);
+  writeTimer = null;
+  mirror.pull(true);
+  AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(cache)).catch(() => {});
+}
+if (Platform.OS === 'web' && typeof window !== 'undefined') {
+  window.addEventListener('pagehide', flushPendingWrite);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushPendingWrite();
+  });
+}
 
 // Migración v1 → v2: el shape no cambia salvo el campo opcional `updatedAt`
 // (usado por la sync LWW). Los items legacy se sellan con un timestamp antiguo
@@ -64,6 +93,7 @@ let writeTimer: ReturnType<typeof setTimeout> | null = null;
 // interpretaría las lápidas como cartas con 0 copias.
 async function loadRaw(): Promise<CollectionMap> {
   const raw = await AsyncStorage.getItem(STORAGE_KEY);
+  mirror.saw(raw);
   if (raw) return pruneTombstones(JSON.parse(raw) as CollectionMap);
   const legacy =
     (await AsyncStorage.getItem(LEGACY_KEY_V3)) ??
@@ -91,9 +121,13 @@ function pruneTombstones(map: CollectionMap): CollectionMap {
 }
 
 async function read(): Promise<CollectionMap> {
+  await account.followOtherTabs();
+  refresh();
   if (cache) return cache;
   if (pendingRead) return pendingRead;
-  pendingRead = loadRaw()
+  pendingRead = account
+    .ready()
+    .then(loadRaw)
     .then((map) => {
       cache = map;
       live = liveOnly(map);
@@ -117,15 +151,54 @@ function write(map: CollectionMap): void {
   // Notificar inmediatamente (la UI se actualiza sin esperar al disco).
   listeners.forEach((l) => l());
   notifyLocalChange('collection');
-  // Persistir en background con debounce: N taps rápidos → 1 sola escritura.
+  persistLater();
+}
+
+/** Persistir en background con debounce: N taps rápidos → 1 sola escritura. */
+function persistLater(): void {
   if (writeTimer) clearTimeout(writeTimer);
   writeTimer = setTimeout(() => {
     writeTimer = null;
-    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(map)).catch((e) =>
-      console.warn('[collection] error escribiendo storage:', e)
-    );
-  }, 300);
+    persist().catch((e) => console.warn('[collection] error escribiendo storage:', e));
+  }, WRITE_DELAY_MS);
 }
+
+async function persist(): Promise<void> {
+  await account.whenWritable();
+  // Se escribe lo que hay ahora en memoria, que es del dueño anotado.
+  if (account.changedElsewhere()) return;
+  if (account.diskIsMine()) mirror.pull(true);
+  const raw = JSON.stringify(cache);
+  await AsyncStorage.setItem(STORAGE_KEY, raw);
+  mirror.saw(raw);
+}
+
+/** Escribe ya lo pendiente. Para lib/accountSwap.ts, con las escrituras
+ *  retenidas: por eso no pasa por `persist`. */
+export async function flush(): Promise<void> {
+  if (!writeTimer) return;
+  clearTimeout(writeTimer);
+  writeTimer = null;
+  mirror.pull(true);
+  await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(cache));
+}
+
+/** Pone los datos de otra cuenta en memoria y devuelve los que había. No
+ *  escribe en disco: de eso se encarga lib/accountSwap.ts. */
+export function exchangeCache(next: CollectionMap): CollectionMap {
+  const previous = cache ?? {};
+  cache = next;
+  live = liveOnly(next);
+  listeners.forEach((l) => l());
+  return previous;
+}
+
+account.onAccountChanged((disk) => {
+  if (writeTimer) clearTimeout(writeTimer);
+  writeTimer = null;
+  mirror.saw(disk(STORAGE_KEY));
+  exchangeCache(JSON.parse(disk(STORAGE_KEY) ?? '{}'));
+});
 
 /** Reemplaza toda la colección (usado por la sync al reconciliar). No re-emite
  *  al bus para evitar bucles de sincronización. */
@@ -135,11 +208,7 @@ export function replaceAllFromSync(items: CollectionItem[]): void {
   cache = map;
   live = liveOnly(map);
   listeners.forEach((l) => l());
-  if (writeTimer) clearTimeout(writeTimer);
-  writeTimer = setTimeout(() => {
-    writeTimer = null;
-    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(map)).catch(() => {});
-  }, 300);
+  persistLater();
 }
 
 /**
@@ -176,6 +245,7 @@ export async function getCount(code: string, suffix: string): Promise<number> {
  * interfaz nunca debe usar esto.
  */
 export function getCacheWithTombstones(): CollectionMap {
+  refresh();
   return cache ?? {};
 }
 

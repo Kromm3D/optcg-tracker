@@ -13,6 +13,7 @@ import { CARDS } from '../data/loadIndex';
 import { currencySymbol, formatEur, fromEur, toEur } from '../lib/currency';
 import { getPrice, hasRealPrice } from '../lib/prices';
 import { getAlertSync, isNotificationsAvailable, removeAlert, setAlert } from '../lib/priceAlerts';
+import { webColumn } from '../lib/layout';
 
 type Props = {
   /** null = hoja cerrada. */
@@ -128,6 +129,7 @@ export function PriceAlertSheet({ target, onClose }: Props) {
 const s = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: 'rgba(21,22,26,0.75)', justifyContent: 'flex-end' },
   sheet: {
+    ...webColumn,
     backgroundColor: colors.surface,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
