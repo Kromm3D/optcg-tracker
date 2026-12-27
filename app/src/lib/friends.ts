@@ -188,8 +188,10 @@ export async function getFriendWishlists(userId: string): Promise<Wishlist[]> {
     .from('wishlists')
     .select('id, name, created_at, updated_at')
     .eq('user_id', userId);
-  if (error || !wls?.length) return [];
-  const ids = wls.map((w) => w.id);
+  // Las filas a medio subir (lib/sync.ts) se verían sin cartas.
+  const done = (wls ?? []).filter((w) => toMs(w.updated_at) >= 0);
+  if (error || !done.length) return [];
+  const ids = done.map((w) => w.id);
   const sb = supabase;
   const cards = await fetchAll((from, to) =>
     sb
@@ -207,7 +209,7 @@ export async function getFriendWishlists(userId: string): Promise<Wishlist[]> {
     m[`${c.code}${c.suffix}`] = { code: c.code, suffix: c.suffix, needed: c.needed, addedAt: toMs(c.added_at) };
     byWl.set(c.wishlist_id, m);
   }
-  return wls.map((w) => ({
+  return done.map((w) => ({
     id: w.id,
     name: w.name,
     cards: byWl.get(w.id) ?? {},
@@ -223,8 +225,9 @@ export async function getFriendDecks(userId: string): Promise<Deck[]> {
     .from('decks')
     .select('id, name, leader_id, created_at, updated_at')
     .eq('user_id', userId);
-  if (error || !decks?.length) return [];
-  const ids = decks.map((d) => d.id);
+  const done = (decks ?? []).filter((d) => toMs(d.updated_at) >= 0); // igual que en wishlists
+  if (error || !done.length) return [];
+  const ids = done.map((d) => d.id);
   const sb = supabase;
   const cards = await fetchAll((from, to) =>
     sb.from('deck_cards').select('deck_id, code, qty').in('deck_id', ids).order('deck_id').order('code').range(from, to),
@@ -235,7 +238,7 @@ export async function getFriendDecks(userId: string): Promise<Deck[]> {
     arr.push({ code: c.code, qty: c.qty });
     byDeck.set(c.deck_id, arr);
   }
-  return decks.map((d) => ({
+  return done.map((d) => ({
     id: d.id,
     name: d.name,
     leaderId: d.leader_id ?? undefined,

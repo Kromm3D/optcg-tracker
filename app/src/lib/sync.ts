@@ -14,6 +14,11 @@
 // wishlists usan la misma sync en los dos casos (lib/syncMerge.ts explica cómo
 // se distinguen los nuevos de los borrados). La sincronización en tiempo real
 // entre dispositivos (realtime) queda fuera de v1.
+//
+// Riesgo conocido: un documento se lee y se escribe en varias llamadas, sin
+// transacción. Dos dispositivos subiéndolo a la vez pueden, raras veces, dejar
+// cartas distintas con el mismo `updated_at`, sin error, hasta que se vuelva a
+// editar. Arreglarlo pide una RPC de Postgres que lo sustituya de una vez.
 
 import { Platform } from 'react-native';
 import { supabase } from './supabase';
@@ -135,15 +140,32 @@ function enqueue(label: string, job: () => Promise<void>): Promise<void> {
   return queue;
 }
 
+/** Ejecuta todas las tareas aunque alguna falle, y al final relanza el último
+ *  error para que el estado quede en 'error'. */
+async function runEach<T>(items: T[], run: (item: T) => Promise<unknown>): Promise<void> {
+  let failed: { error: unknown } | null = null;
+  for (const item of items) {
+    try {
+      await run(item);
+    } catch (error) {
+      console.warn('[sync] error:', error);
+      failed = { error };
+    }
+  }
+  if (failed) throw failed.error;
+}
+
 function reconcileAll(): Promise<void> {
   reconciling = true;
   return enqueue('reconcile', async () => {
     // Sin esperar al disco, un reconcile al arrancar tomaría lo local por vacío.
     await loadSettings();
-    await reconcileCollection();
-    await reconcileSettings();
-    await syncWishlists();
-    await syncDecks();
+    const uid = userId;
+    await runEach(
+      [reconcileCollection, reconcileSettings, syncWishlists, syncDecks],
+      // Si cambia la cuenta a medias, el resto es del reconcile que viene detrás.
+      (job) => (userId === uid ? job() : Promise.resolve()),
+    );
   }).finally(() => {
     reconciling = false;
   });
@@ -465,15 +487,21 @@ async function fetchDocs<T extends SyncDoc>(cfg: DocTable<T>, uid: string): Prom
   return rows.map((r) => cfg.fromRow(r, cardsByDoc.get(r.id) ?? []));
 }
 
-/** Sube un documento. `updated_at` se escribe lo último: si se corta a medias,
- *  la fila sigue pareciendo antigua y se reintenta, y ningún otro dispositivo
- *  adopta un mazo sin cartas creyendo que es la versión nueva. */
-async function pushDoc<T extends SyncDoc>(cfg: DocTable<T>, doc: T, isNew: boolean, uid: string): Promise<void> {
+/** Sube un documento. La fila queda marcada como incompleta mientras se
+ *  cambian las cartas y `updated_at` se escribe lo último: si se corta a
+ *  medias, se reintenta y ningún otro dispositivo adopta un mazo sin cartas.
+ *  Devuelve false si el id ya es de otra cuenta y no se ha subido. */
+async function pushDoc<T extends SyncDoc>(cfg: DocTable<T>, doc: T, isNew: boolean, uid: string): Promise<boolean> {
   const sb = supabase!;
   if (isNew) {
     const { error } = await sb
       .from(cfg.table)
       .insert({ ...cfg.toRow(doc), user_id: uid, updated_at: toIso(INCOMPLETE_MS) });
+    // Clave duplicada en una fila que no vemos: es de otra cuenta usada aquí.
+    if ((error as { code?: string } | null)?.code === '23505') return false;
+    if (error) throw error;
+  } else {
+    const { error } = await sb.from(cfg.table).update({ updated_at: toIso(INCOMPLETE_MS) }).eq('id', doc.id);
     if (error) throw error;
   }
   const { error: delErr } = await sb.from(cfg.cardTable).delete().eq(cfg.fk, doc.id);
@@ -483,11 +511,15 @@ async function pushDoc<T extends SyncDoc>(cfg: DocTable<T>, doc: T, isNew: boole
     const { error } = await sb.from(cfg.cardTable).insert(cards);
     if (error) throw error;
   }
-  const { error } = await sb
+  const { data, error } = await sb
     .from(cfg.table)
     .update({ ...cfg.toRow(doc), updated_at: toIso(doc.updatedAt) })
-    .eq('id', doc.id);
+    .eq('id', doc.id)
+    .select('id');
   if (error) throw error;
+  // Sin fila (la borró otro dispositivo) no se puede dar por subido.
+  if (!data?.length) throw new Error('document vanished during push');
+  return true;
 }
 
 /** Se llama tras leer: con la sesión caída, la RLS devuelve listas vacías sin
@@ -508,17 +540,24 @@ async function syncDocs<T extends SyncDoc>(cfg: DocTable<T>): Promise<void> {
   const { next, push, remove } = mergeDocs(local, server, uid);
   await cfg.store.replaceAllFromSync(next);
 
-  if (remove.length) {
-    const { error } = await sb.from(cfg.table).delete().in('id', remove);
-    if (error) throw error;
-  }
   const onServer = new Set(server.map((d) => d.id));
   const done = new Map<string, number>();
+  // Un documento que falla no frena a los demás.
   try {
-    for (const doc of push) {
-      await pushDoc(cfg, doc, !onServer.has(doc.id), uid);
-      done.set(doc.id, doc.updatedAt ?? 0);
-    }
+    await runEach(
+      [
+        ...remove.map((id) => async () => {
+          // Solo si nadie lo ha editado después de borrarlo aquí.
+          const at = local.find((d) => d.id === id)?.updatedAt;
+          const { error } = await sb.from(cfg.table).delete().eq('id', id).lte('updated_at', toIso(at));
+          if (error) throw error;
+        }),
+        ...push.map((doc) => async () => {
+          if (await pushDoc(cfg, doc, !onServer.has(doc.id), uid)) done.set(doc.id, doc.updatedAt ?? 0);
+        }),
+      ],
+      (job) => job(),
+    );
   } finally {
     if (done.size) await cfg.store.markSynced(done, uid);
   }
