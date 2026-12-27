@@ -24,6 +24,7 @@ import {
   subscribe,
 } from '../lib/wishlists';
 import type { Wishlist } from '../types';
+import { webColumn } from '../lib/layout';
 
 type Props = {
   visible: boolean;
@@ -169,6 +170,7 @@ const s = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   sheet: {
+    ...webColumn,
     backgroundColor: colors.surface,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,

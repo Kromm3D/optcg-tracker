@@ -44,6 +44,7 @@ import {
 import { useT } from '../lib/i18n';
 import { useCardGrid } from '../lib/useCardGrid';
 import type { Card, Wishlist, WishlistCard } from '../types';
+import { webColumn } from '../lib/layout';
 
 type ResolvedEntry = {
   wc: WishlistCard;
@@ -274,7 +275,7 @@ export function WishlistDetailScreen({ route, navigation }: WishlistDetailScreen
 
       {/* Add cards modal */}
       <Modal visible={showAdd} animationType="slide" onRequestClose={() => setShowAdd(false)}>
-        <View style={{ flex: 1, backgroundColor: colors.bg }}>
+        <View style={[{ flex: 1, backgroundColor: colors.bg }, webColumn]}>
           <View style={[s.addHeader, { paddingTop: insets.top + 12 }]}>
             <Text style={s.addTitle}>{t('wl.addCards')}</Text>
             <Pressable

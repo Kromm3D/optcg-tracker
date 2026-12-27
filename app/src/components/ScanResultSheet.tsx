@@ -12,6 +12,7 @@ import { CardThumb } from './CardThumb';
 import { useT } from '../lib/i18n';
 import { buildCardmarketVariantUrl } from '../lib/cardmarket';
 import type { Card, Variant } from '../types';
+import { webColumn } from '../lib/layout';
 
 export type ScanResultAction = 'profile' | 'deck' | 'collection';
 
@@ -122,6 +123,7 @@ export function ScanResultSheet({ visible, card, variant, lowConfidence, onClose
 const s = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: 'rgba(21,22,26,0.75)', justifyContent: 'flex-end' },
   sheet: {
+    ...webColumn,
     backgroundColor: colors.surface,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,

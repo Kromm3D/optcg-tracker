@@ -44,6 +44,7 @@ import {
   toggleMatchupKeyCard,
   MAX_KEY_CARDS,
 } from '../lib/mulliganConfig';
+import { webColumn } from '../lib/layout';
 
 type Props = {
   visible: boolean;
@@ -305,6 +306,7 @@ export function MulliganSetupSheet({
 const s = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: 'rgba(21,22,26,0.75)', justifyContent: 'flex-end' },
   sheet: {
+    ...webColumn,
     backgroundColor: colors.surface,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,

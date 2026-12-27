@@ -23,6 +23,7 @@ import {
   deriveOptions,
 } from '../lib/filters';
 import { CARD_LIST } from '../data/loadIndex';
+import { webColumn } from '../lib/layout';
 
 type Props = {
   visible: boolean;
@@ -349,6 +350,7 @@ const Chip = React.memo(function Chip({
 const s = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)' },
   sheet: {
+    ...webColumn,
     position: 'absolute',
     bottom: 0,
     left: 0,

@@ -6,7 +6,6 @@ import React, { useMemo } from 'react';
 import {
   FlatList,
   Modal,
-  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -21,7 +20,7 @@ import { fuzzyFilter } from '../lib/filters';
 import { resolveImageUris } from '../lib/images';
 import { getOwnedFor } from '../lib/ownedAggregate';
 import { useT } from '../lib/i18n';
-import { MAX_CONTENT_WIDTH } from '../lib/layout';
+import { webColumn } from '../lib/layout';
 import { Counter } from './Counter';
 import { colors, fonts, radii, spacing, pressedStyle, HIT_SLOP } from '../theme';
 
@@ -54,13 +53,7 @@ export function AddCardsModal({
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      {/* En web el Modal ocupa toda la ventana: se centra en la misma columna que la app. */}
-      <View
-        style={[
-          { flex: 1, backgroundColor: colors.bg },
-          Platform.OS === 'web' && { width: '100%', maxWidth: MAX_CONTENT_WIDTH, alignSelf: 'center' },
-        ]}
-      >
+      <View style={[{ flex: 1, backgroundColor: colors.bg }, webColumn]}>
         <View style={[s.addHeader, { paddingTop: insets.top + 12 }]}>
           <Text style={s.addTitle}>{t('add.title')}</Text>
           <Pressable
