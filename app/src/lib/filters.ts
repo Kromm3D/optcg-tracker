@@ -2,6 +2,7 @@
 // Los filtros multi-valor son sets de strings. Vacio = "no filtra".
 
 import type { Card } from '../types';
+import { setNameFor } from './setMeta';
 
 /** Orden de visualizacion de rarezas en el FilterSheet. */
 const RARITY_DISPLAY_ORDER = ['L', 'C', 'UC', 'R', 'SR', 'SEC', 'P', 'SP', 'TR'];
@@ -242,8 +243,6 @@ export function deriveOptions(cards: Card[]): FilterOptions {
   const families = new Set<string>();
   const variants = new Set<string>();
 
-  // Para set names: carta con codigo mas bajo de cada prefijo → set_name mas fiable
-  const setLowest: Record<string, string> = {};
   const setNames: Record<string, string> = {};
 
   for (const c of cards) {
@@ -266,10 +265,10 @@ export function deriveOptions(cards: Card[]): FilterOptions {
     if (r) rarities.add(r);
     const sp = setPrefix(c.code);
     sets.add(sp);
-    if (!setLowest[sp] || c.code < setLowest[sp]) {
-      setLowest[sp] = c.code;
-      if (c.set_name) setNames[sp] = c.set_name;
-    }
+    // El nombre sale de set_meta: el set_name de una carta reeditada es el del
+    // producto donde reaparece, no el de su set.
+    const name = setNameFor(sp);
+    if (name !== sp) setNames[sp] = name;
     if (c.family) {
       // family puede ser "Pirate/Whitebeard Pirates" -> split por /
       for (const f of c.family.split('/')) {
