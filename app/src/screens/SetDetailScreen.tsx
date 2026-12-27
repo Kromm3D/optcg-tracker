@@ -277,7 +277,7 @@ export function SetDetailScreen({ route, navigation }: SetDetailScreenProps) {
           numColumns={columns}
           extraData={extraData}
           columnWrapperStyle={{ gap, paddingHorizontal: hPadding }}
-          contentContainerStyle={{ paddingTop: 4, paddingBottom: selectMode ? 180 : 110, gap }}
+          contentContainerStyle={{ paddingTop: 4, paddingBottom: selectMode ? 220 : 110, gap }}
           initialNumToRender={15}
           maxToRenderPerBatch={12}
           windowSize={5}

@@ -622,7 +622,7 @@ export function BinderScreen({ navigation, route }: BinderScreenProps) {
               numColumns={columns}
               extraData={extraData}
               columnWrapperStyle={{ gap, paddingHorizontal: hPadding }}
-              contentContainerStyle={{ paddingVertical: 8, paddingBottom: selectMode ? 180 : 110, gap }}
+              contentContainerStyle={{ paddingVertical: 8, paddingBottom: selectMode ? 220 : 110, gap }}
               renderItem={renderItem}
               initialNumToRender={15}
               maxToRenderPerBatch={12}
@@ -635,7 +635,7 @@ export function BinderScreen({ navigation, route }: BinderScreenProps) {
 
       {/* Bulk select bar + sheet (Owned + Trade tabs) */}
       {tab !== 'wishlist' && selectMode && (
-        <BulkActionBar count={selectedList.length} onClear={clearSel} onPick={setBulkTarget} bottomGap={84} />
+        <BulkActionBar count={selectedList.length} onClear={clearSel} onPick={setBulkTarget} />
       )}
 
       <BulkTargetSheet

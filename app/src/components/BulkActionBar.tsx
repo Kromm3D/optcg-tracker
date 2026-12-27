@@ -14,9 +14,11 @@ type Props = {
   count: number;
   onClear: () => void;
   onPick: (target: BulkTarget) => void;
-  /** Extra space below the bar (e.g. to clear a floating tab bar). */
-  bottomGap?: number;
 };
+
+/** Alto de la barra de pestañas flotante de App.tsx: todas las pantallas con
+ *  selección múltiple la tienen debajo. */
+const TAB_BAR_CLEARANCE = 94;
 
 const TARGETS: Array<{ key: BulkTarget; icon: string; labelKey: 'bulk.toCollection' | 'bulk.toWishlist' | 'bulk.toTrade' | 'bulk.toDeck' }> = [
   { key: 'collection', icon: 'binder', labelKey: 'bulk.toCollection' },
@@ -25,12 +27,12 @@ const TARGETS: Array<{ key: BulkTarget; icon: string; labelKey: 'bulk.toCollecti
   { key: 'deck', icon: 'layers', labelKey: 'bulk.toDeck' },
 ];
 
-export function BulkActionBar({ count, onClear, onPick, bottomGap = 0 }: Props) {
+export function BulkActionBar({ count, onClear, onPick }: Props) {
   const t = useT();
   const insets = useSafeAreaInsets();
   if (count === 0) return null;
   return (
-    <View style={[s.wrap, { paddingBottom: insets.bottom + 10 + bottomGap }]}>
+    <View style={[s.wrap, { paddingBottom: insets.bottom + TAB_BAR_CLEARANCE }]}>
       <View style={s.bar}>
         <View style={s.head}>
           <Text style={s.count}>{t('bulk.selected', { n: count })}</Text>
