@@ -6,6 +6,30 @@
 >
 > **Entradas nuevas:** justo debajo de esta cabecera, la más reciente primero.
 
+### 2026-12-27 — Todas las ramas integradas y sync rehecha
+
+- Eloi pidió cerrar todas las ramas, con Claude orquestando y subagentes haciendo el trabajo. Todo
+  quedó en `main-aihyvf`. Las cuatro ramas que solo están en su PC no se pudieron coger.
+- **Diseño:** se adoptó Hot Pink Night porque Eloi ya lo había fusionado en GitHub (PR #6).
+- **B-19 (borrados que reaparecen).** La rama antigua solo ponía lápidas locales: con dos dispositivos,
+  el que aún tenía el mazo lo volvía a subir. Se añadió la marca `synced`, una cola para no lanzar dos syncs a la vez, esperar al disco antes de reconciliar y escribir `updated_at` lo último. Se descartó guardar una
+  lista aparte de "lo ya sincronizado": si se perdía lo local, habría borrado el servidor.
+- **B-21 (colección).** El push borraba del servidor lo que no estaba en local y un dispositivo nuevo solo
+  bajaba 1000 filas. Ahora todo pasa por el mismo reconcile y las lecturas van paginadas.
+- **B-20 (costes).** Tabla `collection_costs` solo para el dueño (0007). Se revoca la lectura de las columnas
+  viejas en vez de borrarlas, para conservar una copia. Las filas copiadas llevan fecha `epoch` y nunca
+  pisan un coste que el dispositivo ya tenga.
+- **Varias cuentas y pestañas.** Entrar con otra cuenta le subía la colección de la primera; ahora cada una
+  guarda sus datos aparte. Dos pestañas de la web se pisaban al guardar; ahora se fusionan.
+- **Precios:** CardTrader en vez de Cardmarket, que devuelve 403 en CI (el job fallaba a diario).
+- **Premium apagado** con `PREMIUM_ENABLED`: no hay tienda y encenderlo bloquearía la sync.
+- **Intercambios:** cada parte marca su propio "aplicado" (0006); con uno compartido, el primero bloqueaba al otro.
+- **Catálogo:** regenerado con el scraper actual, no con la rama automática (traía fotos y nombres de set
+  terminados en "CARDS Product Information", ya corregido en el scraper).
+- **Web:** `app/src/data/index.json` no está en git, así que un clon limpio no compilaba. Lo copian los scripts de npm.
+- **Verificado:** typecheck, build web, navegador en ambos temas, simulación con varios dispositivos y cuentas,
+  y migraciones 0001-0008 en un Postgres temporal. **Sin verificar:** móvil, Supabase real, workflow en GitHub.
+
 ### 2026-12-27 — Arreglos de la revisión final de la rama integrada
 
 - **Deltas falsos de precio.** Las variantes sin precio previo heredaban el de la carta base, y al
