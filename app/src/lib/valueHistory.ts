@@ -10,8 +10,9 @@
 // serializable y lleva `updatedAt`, listo para una sync futura sin reescritura.
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as account from './accountData';
 
-const STORAGE_KEY = 'optcg.valueHistory.v1';
+const STORAGE_KEY = account.DATA_KEYS.valueHistory;
 // Un año de tendencia (~3 KB). Recorta los puntos más antiguos al superarlo.
 const MAX_POINTS = 365;
 const DAY_MS = 86_400_000;
@@ -50,19 +51,25 @@ function empty(): ValueHistory {
   return { schemaVersion: 1, points: [], updatedAt: 0 };
 }
 
+/** Lo guardado, o una serie vacía si no vale (p. ej. `{}` de una cuenta nueva). */
+function valid(parsed: unknown): ValueHistory {
+  const h = parsed as ValueHistory;
+  return h?.schemaVersion === 1 && Array.isArray(h.points) ? h : empty();
+}
+
 async function loadRaw(): Promise<ValueHistory> {
+  await account.ready();
   const raw = await AsyncStorage.getItem(STORAGE_KEY);
   if (!raw) return empty();
   try {
-    const parsed = JSON.parse(raw) as ValueHistory;
-    if (parsed?.schemaVersion !== 1 || !Array.isArray(parsed.points)) return empty();
-    return parsed;
+    return valid(JSON.parse(raw));
   } catch {
     return empty();
   }
 }
 
 async function read(): Promise<ValueHistory> {
+  await account.followOtherTabs();
   if (cache) return cache;
   if (pendingRead) return pendingRead;
   pendingRead = loadRaw()
@@ -85,9 +92,10 @@ function persist(h: ValueHistory): void {
   cache = h;
   // Notificar antes del disco: la UI se refresca sin esperar al write.
   listeners.forEach((l) => l());
-  AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(h)).catch((e) =>
-    console.warn('[valueHistory] error escribiendo storage:', e)
-  );
+  account
+    .whenWritable()
+    .then(() => (account.changedElsewhere() ? undefined : AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(cache))))
+    .catch((e) => console.warn('[valueHistory] error escribiendo storage:', e));
 }
 
 /**
@@ -193,6 +201,16 @@ export function subscribe(listener: () => void): () => void {
     listeners.delete(listener);
   };
 }
+
+/** Para el cambio de cuenta (lib/accountSwap.ts). */
+export const load = read;
+export function exchangeCache(next: object): object {
+  const previous = cache ?? empty();
+  cache = valid(next);
+  listeners.forEach((l) => l());
+  return previous;
+}
+account.onAccountChanged((disk) => void exchangeCache(JSON.parse(disk(STORAGE_KEY) ?? '{}')));
 
 // Hidratación inicial.
 read();

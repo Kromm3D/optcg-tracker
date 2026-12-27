@@ -12,6 +12,7 @@
 // Ver supabase/migrations/0003_trade_offers.sql para el modelo y las políticas.
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { onAccountChanged } from './accountData';
 import { supabase } from './supabase';
 import { getUser } from './auth';
 import { PROFILE_COLUMNS } from './friends';
@@ -88,6 +89,13 @@ export function subscribe(listener: () => void): () => void {
   };
 }
 
+/** Al cambiar de cuenta: las ofertas en memoria son de la anterior. */
+export function clearCache(): void {
+  cache = [];
+  listeners.forEach((l) => l());
+}
+onAccountChanged(clearCache);
+
 /** Snapshot síncrono para renders. Vacío hasta el primer refreshOffers(). */
 export function getCachedOffers(): TradeOffer[] {
   return cache;
@@ -140,6 +148,7 @@ export async function refreshOffers(): Promise<TradeOffer[]> {
   let res = await query(`${OFFER_COLUMNS}, from_applied_at, to_applied_at`);
   if (res.error && isMissingColumn(res.error)) res = await query(OFFER_COLUMNS);
   const { data: offers, error } = res;
+  if (getUser()?.id !== me) return cache; // la cuenta cambió mientras llegaba
 
   if (error) {
     console.warn('[tradeOffers] refresh error:', error.message);

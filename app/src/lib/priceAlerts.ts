@@ -17,10 +17,11 @@
 // debe quedar horneada en los datos.
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as account from './accountData';
 import { CARDS } from '../data/loadIndex';
 import { getPrice, hasRealPrice } from './prices';
 
-const STORAGE_KEY = 'optcg.priceAlerts.v1';
+const STORAGE_KEY = account.DATA_KEYS.priceAlerts;
 
 export interface PriceAlert {
   code: string;
@@ -50,8 +51,10 @@ export function subscribe(listener: () => void): () => void {
 const keyOf = (code: string, suffix: string) => `${code}${suffix}`;
 
 async function read(): Promise<AlertMap> {
+  await account.followOtherTabs();
   if (cache) return cache;
   try {
+    await account.ready();
     const raw = await AsyncStorage.getItem(STORAGE_KEY);
     cache = raw ? (JSON.parse(raw) as AlertMap) : {};
   } catch (e) {
@@ -65,7 +68,8 @@ async function write(map: AlertMap): Promise<void> {
   cache = map;
   listeners.forEach((l) => l());
   try {
-    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(map));
+    await account.whenWritable();
+    if (!account.changedElsewhere()) await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(cache));
   } catch (e) {
     console.warn('[priceAlerts] write error:', e);
   }
@@ -204,6 +208,16 @@ export async function checkAlerts(): Promise<TriggeredAlert[]> {
   await markNotified(fresh);
   return triggered;
 }
+
+/** Para el cambio de cuenta (lib/accountSwap.ts). */
+export const load = read;
+export function exchangeCache(next: AlertMap): AlertMap {
+  const previous = cache ?? {};
+  cache = next;
+  listeners.forEach((l) => l());
+  return previous;
+}
+account.onAccountChanged((disk) => void exchangeCache(JSON.parse(disk(STORAGE_KEY) ?? '{}')));
 
 // Hidratación inicial
 read();

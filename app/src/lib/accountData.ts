@@ -2,8 +2,7 @@
 // por los de otra sin mezclarlos ni perderlos (lib/accountSwap.ts hace el
 // cambio). No importa ningún store: todos dependen de este módulo.
 //
-// Las claves "vivas" (colección, mazos, wishlists) son siempre las del dueño
-// anotado. Los datos de las demás cuentas esperan en un apartado por cuenta.
+// Las claves "vivas" (`DATA_KEYS`) son siempre las del dueño anotado. Los datos de las demás cuentas esperan en un apartado por cuenta.
 // El cambio de A a B:
 //   1. guarda lo de A en su apartado;
 //   2. anota en un diario que el destino es B  <- punto de no retorno;
@@ -21,6 +20,9 @@ export const DATA_KEYS = {
   collection: 'optcg.collection.v4',
   decks: 'optcg.decks.v3',
   wishlists: 'optcg.wishlists.v4',
+  valueHistory: 'optcg.valueHistory.v1',
+  trade: 'optcg.trade.v1',
+  priceAlerts: 'optcg.priceAlerts.v1',
 } as const;
 export const SETTINGS_KEY = 'optcg.settings.v1';
 const OWNER_KEY = 'optcg.syncOwner.v1';
@@ -66,7 +68,8 @@ export async function readData(keyOf: (d: Domain) => string): Promise<AccountDat
 
 export async function readStash(user: string): Promise<AccountData> {
   const stash = await load<Partial<AccountData>>(stashKey(user));
-  return { collection: {}, decks: {}, wishlists: {}, ...stash };
+  const empty = Object.fromEntries(DOMAINS.map((d) => [d, {}])) as AccountData;
+  return { ...empty, ...stash };
 }
 
 export const writeStash = (user: string, data: AccountData) => save(stashKey(user), data);
@@ -130,6 +133,9 @@ export function onAccountChanged(reload: (disk: (key: string) => string | null) 
 /** El diario pendiente es de un cambio de esta pestaña, que lo reintentará. */
 let ownPending = false;
 export const setOwnPending = (value: boolean): void => void (ownPending = value);
+
+/** ¿Son de la misma cuenta lo que hay en disco y en memoria? */
+export const diskIsMine = (): boolean => !gate && !ownPending && !changedElsewhere();
 
 /** ¿Ha cambiado de cuenta otra pestaña desde que se leyó la memoria? Un diario
  *  pendiente también cuenta: las claves vivas pueden estar a medias. */

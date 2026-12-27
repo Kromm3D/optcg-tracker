@@ -5,6 +5,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { notifyLocalChange } from './syncBus';
 import * as account from './accountData';
+import { mirrorDisk } from './tabSync';
 import type { SyncMark } from './syncMerge';
 
 const STORAGE_KEY = account.DATA_KEYS.decks;
@@ -72,6 +73,13 @@ let pendingRead: Promise<DeckMap> | null = null;
 /** Vista sin lápidas, recalculada en cada escritura. */
 let live: DeckMap = {};
 const listeners = new Set<() => void>();
+const mirror = mirrorDisk<DeckMap>(STORAGE_KEY, () => cache, exchangeCache);
+
+/** Trae lo de otras pestañas, si el disco es de la misma cuenta. */
+function refresh(): void {
+  if (account.diskIsMine()) mirror.pull(false);
+}
+mirror.listen(refresh);
 
 // Migración v1 → v2: añade `updatedAt` (sellado a 0 = legacy) para la sync.
 // Migración v2 → v3: añade lápidas — un registro v2 no tiene ninguna, se lee
@@ -79,6 +87,7 @@ const listeners = new Set<() => void>();
 // como un deck de verdad.
 async function loadRaw(): Promise<DeckMap> {
   const raw = await AsyncStorage.getItem(STORAGE_KEY);
+  mirror.saw(raw);
   if (raw) return pruneTombstones(JSON.parse(raw) as DeckMap);
   const legacy = (await AsyncStorage.getItem(LEGACY_KEY_V2)) ?? (await AsyncStorage.getItem(LEGACY_KEY));
   if (legacy) {
@@ -92,6 +101,7 @@ async function loadRaw(): Promise<DeckMap> {
 
 async function read(): Promise<DeckMap> {
   await account.followOtherTabs();
+  refresh();
   if (cache) return cache;
   // Una sola lectura en vuelo: si dos arrancan a la vez, la segunda pisaría con
   // datos viejos lo que se hubiera escrito entre medias.
@@ -117,7 +127,12 @@ async function write(map: DeckMap, emit = true): Promise<void> {
   try {
     await account.whenWritable();
     // `cache` y no `map`: tras un cambio de cuenta, `map` sería de la anterior.
-    if (!account.changedElsewhere()) await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(cache));
+    if (!account.changedElsewhere()) {
+      if (account.diskIsMine()) mirror.pull(true);
+      const raw = JSON.stringify(cache);
+      await AsyncStorage.setItem(STORAGE_KEY, raw);
+      mirror.saw(raw);
+    }
   } catch (e) {
     console.warn('[decks] write error:', e);
   }
@@ -140,7 +155,10 @@ export function exchangeCache(next: DeckMap): DeckMap {
   return previous;
 }
 
-account.onAccountChanged((disk) => void exchangeCache(JSON.parse(disk(STORAGE_KEY) ?? '{}')));
+account.onAccountChanged((disk) => {
+  mirror.saw(disk(STORAGE_KEY));
+  exchangeCache(JSON.parse(disk(STORAGE_KEY) ?? '{}'));
+});
 
 /**
  * Todo, **incluyendo lápidas**, esperando a la lectura del disco. Sólo para

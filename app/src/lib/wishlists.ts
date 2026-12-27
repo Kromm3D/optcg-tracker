@@ -7,6 +7,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Wishlist, WishlistCard } from '../types';
 import { notifyLocalChange } from './syncBus';
 import * as account from './accountData';
+import { mirrorDisk } from './tabSync';
 
 const STORAGE_KEY = account.DATA_KEYS.wishlists;
 /** v3 = igual shape que v4, pero sin lápidas (borrar era borrar de verdad). */
@@ -58,6 +59,13 @@ let pendingRead: Promise<WishlistMap> | null = null;
 /** Vista sin lápidas, recalculada en cada escritura. */
 let live: WishlistMap = {};
 const listeners = new Set<() => void>();
+const mirror = mirrorDisk<WishlistMap>(STORAGE_KEY, () => cache, exchangeCache);
+
+/** Trae lo de otras pestañas, si el disco es de la misma cuenta. */
+function refresh(): void {
+  if (account.diskIsMine()) mirror.pull(false);
+}
+mirror.listen(refresh);
 
 /** B-06 — convierte la wishlist única antigua en una wishlist con nombre.
  *  El formato viejo estaba keyed por código base y no tenía variantes, así
@@ -106,6 +114,7 @@ function migrateAncientSingle(raw: string): WishlistMap | null {
 // como una wishlist de verdad.
 async function loadRaw(): Promise<WishlistMap> {
   const raw = await AsyncStorage.getItem(STORAGE_KEY);
+  mirror.saw(raw);
   if (raw) return pruneTombstones(JSON.parse(raw) as WishlistMap);
   const legacy = (await AsyncStorage.getItem(LEGACY_KEY_V3)) ?? (await AsyncStorage.getItem(LEGACY_KEY));
   if (legacy) {
@@ -130,6 +139,7 @@ async function loadRaw(): Promise<WishlistMap> {
 
 async function read(): Promise<WishlistMap> {
   await account.followOtherTabs();
+  refresh();
   if (cache) return cache;
   // Una sola lectura en vuelo: si dos arrancan a la vez, la segunda pisaría con
   // datos viejos lo que se hubiera escrito entre medias.
@@ -160,7 +170,12 @@ async function write(map: WishlistMap, emit = true): Promise<void> {
   try {
     await account.whenWritable();
     // `cache` y no `map`: tras un cambio de cuenta, `map` sería de la anterior.
-    if (!account.changedElsewhere()) await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(cache));
+    if (!account.changedElsewhere()) {
+      if (account.diskIsMine()) mirror.pull(true);
+      const raw = JSON.stringify(cache);
+      await AsyncStorage.setItem(STORAGE_KEY, raw);
+      mirror.saw(raw);
+    }
   } catch (e) {
     console.warn('[wishlists] write error:', e);
   }
@@ -185,7 +200,10 @@ export function exchangeCache(next: WishlistMap): WishlistMap {
   return previous;
 }
 
-account.onAccountChanged((disk) => void exchangeCache(JSON.parse(disk(STORAGE_KEY) ?? '{}')));
+account.onAccountChanged((disk) => {
+  mirror.saw(disk(STORAGE_KEY));
+  exchangeCache(JSON.parse(disk(STORAGE_KEY) ?? '{}'));
+});
 
 /**
  * Todo, **incluyendo lápidas**, esperando a la lectura del disco. Sólo para
