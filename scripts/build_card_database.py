@@ -12,7 +12,7 @@ OFICIAL (https://en.onepiece-cardgame.com/cardlist/) y genera:
 Este script YA NO descarga ni commitea ninguna imagen de carta al repo — solo
 se scrapea/guarda la URL oficial (`image_source`). La app pide esa imagen
 directamente al sitio oficial la primera vez que hace falta y la guarda en su
-propio almacenamiento local (ver app/src/lib/localImages.ts); nosotros no
+propio almacenamiento local (ver app/src/lib/imageStore.ts); nosotros no
 redistribuimos el arte con copyright en ningún CDN propio.
 
 Diseño en DOS FASES SEPARADAS:
@@ -44,6 +44,7 @@ USO:
 
 import argparse
 import collections
+import datetime
 import io
 import json
 import re
@@ -668,6 +669,29 @@ def enrich_set_meta_with_names(index, set_meta):
     return set_meta
 
 
+def compute_newest_set(set_meta, today=None):
+    """Código del booster principal (OPnn) más reciente ya publicado, para meta.json.
+
+    No vale el release_order mínimo global: el desplegable del sitio agrupa por
+    tipo de producto, así que el 0 es un PRB y no el último lanzamiento. Dentro
+    de los boosters principales sí va del más nuevo al más antiguo. Se ignoran
+    los anunciados sin cartas (release_order 999) y los de fecha futura; la
+    mayoría de sets no traen fecha, así que no se puede ordenar por ella.
+    """
+    today = today or datetime.date.today()
+
+    def released(info):
+        if info.get("release_order", 999) >= 999:
+            return False
+        raw = info.get("release_date")
+        return not raw or datetime.datetime.strptime(raw, "%d/%m/%Y").date() <= today
+
+    listed = [c for c, info in set_meta.items() if released(info)]
+    main = [c for c in listed if re.fullmatch(r"OP\d+", c)]
+    pool = main or listed or list(set_meta)
+    return min(pool, key=lambda c: set_meta[c]["release_order"]) if pool else None
+
+
 def save_index(index, set_meta=None):
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     set_meta = set_meta or {}
@@ -688,7 +712,7 @@ def save_index(index, set_meta=None):
 
     # meta.json: ficherito aparte para que el cliente compruebe si hay una
     # versión nueva sin tener que descargar los ~3-4MB de index.json entero.
-    newest_set = min(set_meta, key=lambda c: set_meta[c]["release_order"]) if set_meta else None
+    newest_set = compute_newest_set(set_meta)
     meta_payload = {
         "schema_version": INDEX_SCHEMA_VERSION,
         "version": version,

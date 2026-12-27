@@ -28,6 +28,7 @@ import { listWishlists, createWishlist, addCard, subscribe as subWishlists } fro
 import { CARDS } from '../data/loadIndex';
 import type { Deck } from '../lib/decks';
 import type { Wishlist } from '../types';
+import { webColumn } from '../lib/layout';
 
 export type BulkSelection = { code: string; suffix: string };
 
@@ -294,6 +295,7 @@ export function BulkTargetSheet({ visible, target, selections, onClose, onDone }
 const s = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: 'rgba(21,22,26,0.75)', justifyContent: 'flex-end' },
   sheet: {
+    ...webColumn,
     backgroundColor: colors.surface,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,

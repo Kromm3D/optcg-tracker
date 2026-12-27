@@ -1,11 +1,11 @@
 // Aviso de "set nuevo disponible" en Home. Aparece solo cuando lib/remoteIndex
 // ya descargó y validó un índice más reciente en segundo plano — nunca antes,
-// así que tocarlo nunca falla. Tap = aplica el índice nuevo y vuelve a Tabs;
+// así que tocarlo nunca falla. Tap = aplica el índice nuevo (las pantallas se
+// vuelven a montar, ver lib/liveScreen.tsx);
 // la X descarta el aviso para esta sesión (vuelve a aparecer en el próximo
 // arranque mientras no se aplique, vía lib/remoteIndex).
 import React, { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Pressable, StyleSheet, Text, View } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
 import { getPendingUpdate, subscribe as subRemoteIndex, applyPendingUpdate } from '../lib/remoteIndex';
 import { colors, fonts, radii, spacing, type, pressedSurface, pressedStyle, HIT_SLOP } from '../theme';
 import { Icon } from './Icon';
@@ -13,7 +13,6 @@ import { useT } from '../lib/i18n';
 
 export function SetUpdateBanner() {
   const t = useT();
-  const navigation = useNavigation<any>();
   const [update, setUpdate] = useState(getPendingUpdate());
   const [dismissed, setDismissed] = useState(false);
   const opacity = useRef(new Animated.Value(0)).current;
@@ -38,17 +37,13 @@ export function SetUpdateBanner() {
 
   if (!visible || !update) return null;
 
-  const message =
-    update.newSets.length > 1
+  const [first, ...rest] = update.newSets;
+  const message = !first
+    ? t('setUpdate.bannerData')
+    : rest.length
       ? t('setUpdate.bannerMulti')
-      : t('setUpdate.bannerSingle', { set: update.newestSet ?? update.newSets[0] ?? '' });
+      : t('setUpdate.bannerSingle', { set: first });
 
-  const onApply = () => {
-    applyPendingUpdate();
-    // Reset dentro del propio tab navigator (no del stack raiz): "Home" es la
-    // entry tab, y este componente vive dentro de ese navigator.
-    navigation.reset({ index: 0, routes: [{ name: 'Home' }] });
-  };
 
   return (
     <Animated.View style={{ opacity, transform: [{ translateY }] }}>
@@ -56,7 +51,7 @@ export function SetUpdateBanner() {
           (ver mismo fix en CardThumb.tsx) — evita <button> dentro de <button>
           (HTML inválido) sin afectar el tap-to-apply. */}
       <Pressable
-        onPress={onApply}
+        onPress={applyPendingUpdate}
         accessibilityLabel={message}
         style={({ pressed }) => [s.banner, pressed && pressedSurface]}
       >

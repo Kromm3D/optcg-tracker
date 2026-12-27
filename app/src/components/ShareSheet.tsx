@@ -19,6 +19,7 @@ import { captureAndShare } from '../lib/shareImage';
 import { useT } from '../lib/i18n';
 import { colors, fonts, radii, spacing, pressedStyle, HIT_SLOP } from '../theme';
 import type { Card } from '../types';
+import { webColumn } from '../lib/layout';
 
 export type ShareSheetProps = {
   visible: boolean;
@@ -36,7 +37,7 @@ export function ShareSheet({ visible, onClose, title, cards, qtyFor }: ShareShee
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <View style={{ flex: 1, backgroundColor: colors.bg }}>
+      <View style={[{ flex: 1, backgroundColor: colors.bg }, webColumn]}>
         <View style={[s.header, { paddingTop: insets.top + 12 }]}>
           <Text style={s.headerTitle}>{title}</Text>
           <Pressable

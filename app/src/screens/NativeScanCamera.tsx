@@ -3,8 +3,8 @@
 // ⚠ This component is loaded via require() ONLY when isCardDetectAvailable() is
 // true (custom dev build with vision-camera + fast-opencv linked). It is never
 // imported in Expo Go, so its native imports below never execute there — that is
-// the graceful-degradation contract (same lazy pattern as lib/cardDetect /
-// lib/ocr). Do NOT static-import this from ScanScreen; require() it behind the
+// the graceful-degradation contract (same lazy pattern as lib/cardDetect).
+// Do NOT static-import this from ScanScreen; require() it behind the
 // availability guard.
 //
 // Pipeline per frame:

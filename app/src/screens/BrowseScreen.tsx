@@ -289,7 +289,7 @@ export function BrowseScreen({ navigation }: BrowseScreenProps) {
         numColumns={columns}
         extraData={extraData}
         columnWrapperStyle={{ gap, paddingHorizontal: hPadding }}
-        contentContainerStyle={{ paddingVertical: 8, paddingBottom: selectMode ? 180 : 110, gap }}
+        contentContainerStyle={{ paddingVertical: 8, paddingBottom: selectMode ? 220 : 110, gap }}
         initialNumToRender={20}
         maxToRenderPerBatch={20}
         windowSize={5}
@@ -298,7 +298,7 @@ export function BrowseScreen({ navigation }: BrowseScreenProps) {
       />
 
       {selectMode && (
-        <BulkActionBar count={selectedList.length} onClear={clearSel} onPick={setBulkTarget} bottomGap={84} />
+        <BulkActionBar count={selectedList.length} onClear={clearSel} onPick={setBulkTarget} />
       )}
 
       <BulkTargetSheet

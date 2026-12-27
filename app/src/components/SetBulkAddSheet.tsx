@@ -31,6 +31,7 @@ import {
   subscribe as subWishlists,
 } from '../lib/wishlists';
 import type { Variant, Wishlist } from '../types';
+import { webColumn } from '../lib/layout';
 
 type Printing = 'normal' | 'parallel' | 'both';
 type Destination = 'wishlist' | 'collection';
@@ -312,6 +313,7 @@ export function SetBulkAddSheet({ visible, setCode, onClose }: Props) {
 const s = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: 'rgba(21,22,26,0.75)', justifyContent: 'flex-end' },
   sheet: {
+    ...webColumn,
     backgroundColor: colors.surface,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,

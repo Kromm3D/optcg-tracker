@@ -6,7 +6,7 @@
 //
 // **Notificaciones push**: `expo-notifications` NO está instalado (añadirlo
 // obliga a un prebuild nativo). El módulo se carga de forma perezosa con un
-// guard `isNotificationsAvailable()`, el mismo contrato que lib/ocr y
+// guard `isNotificationsAvailable()`, el mismo contrato que
 // lib/shareImage: si el paquete no está, las alertas siguen funcionando pero
 // se ven **dentro de la app** (banner en Home) en vez de en la barra de
 // estado. Instalar el paquete y hacer prebuild activa el push sin tocar nada

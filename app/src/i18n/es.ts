@@ -50,8 +50,10 @@ export const es: Record<TKey, string> = {
   // Aviso de set nuevo
   'setUpdate.bannerSingle': '{set} ya está disponible — toca para actualizar',
   'setUpdate.bannerMulti': 'Hay sets nuevos disponibles — toca para actualizar',
+  'setUpdate.bannerData': 'Datos de cartas actualizados — toca para aplicar',
   'setUpdate.dismiss': 'Descartar',
   'setUpdate.badgeA11y': 'Set nuevo disponible',
+  'setUpdate.badgeDataA11y': 'Actualización de datos disponible',
 
   // Binder
   'binder.title': 'Mi Binder',
@@ -104,6 +106,7 @@ export const es: Record<TKey, string> = {
   'wl.renameAction': 'Renombrar',
   'wl.emptyTitle': 'Wishlist vacía',
   'wl.emptyBody': 'Pulsa + para añadir cartas a esta wishlist.',
+  'wl.missing': 'Esta wishlist ya no existe',
 
   // Settings
   'settings.wishlistDefault': 'Variante por defecto al añadir a wishlist',
@@ -190,6 +193,7 @@ export const es: Record<TKey, string> = {
   // Deck detail
   'deck.empty': 'Mazo vacío',
   'deck.emptyBody': 'Pulsa + para añadir cartas al mazo.',
+  'deck.missing': 'Este mazo ya no existe',
   'deck.rename': 'Renombrar Mazo',
   'deck.renameAction': 'Renombrar',
   'deck.addMissing': 'Añadir faltantes a wishlist',
@@ -502,6 +506,7 @@ export const es: Record<TKey, string> = {
 
   // Generic
   'common.cancel': 'Cancelar',
+  'common.goBack': 'Volver',
   'common.done': 'Hecho',
   'common.save': 'Guardar',
   'common.retry': 'Reintentar',

@@ -17,6 +17,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { MulliganScreenProps } from '../navigation';
 import { smartGoBack } from '../lib/nav';
+import { MissingItem } from '../components/MissingItem';
 import { colors, fonts, radii, spacing, pressedStyle } from '../theme';
 import { Icon } from '../components/Icon';
 import { Button } from '../components/Button';
@@ -126,7 +127,7 @@ export function MulliganScreen({ route, navigation }: MulliganScreenProps) {
   // así que el ancho de ventana no sirve).
   const [handW, setHandW] = useState(0);
 
-  const [deck, setDeck] = useState<Deck | null>(null);
+  const [deck, setDeck] = useState<Deck | null | undefined>(undefined);
   const [configTick, setConfigTick] = useState(0);
 
   // Setup de la sesión (persistido como "último usado" en la config)
@@ -238,6 +239,7 @@ export function MulliganScreen({ route, navigation }: MulliganScreenProps) {
   };
 
   // --- Render --------------------------------------------------------------
+  if (deck === null) return <MissingItem messageKey="deck.missing" onBack={() => smartGoBack(navigation)} />;
   if (!deck) return <View style={s.root} />;
 
   const cardW = handW ? Math.floor((handW - 8 * 4) / 5) : 0;

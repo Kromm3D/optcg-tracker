@@ -16,6 +16,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { WishlistDetailScreenProps } from '../navigation';
 import { smartGoBack } from '../lib/nav';
+import { MissingItem } from '../components/MissingItem';
 import { colors, fonts, radii, spacing, pressedStyle, HIT_SLOP } from '../theme';
 import { Icon } from '../components/Icon';
 import { DeckCardPile } from '../components/DeckCardPile';
@@ -44,6 +45,7 @@ import {
 import { useT } from '../lib/i18n';
 import { useCardGrid } from '../lib/useCardGrid';
 import type { Card, Wishlist, WishlistCard } from '../types';
+import { webColumn } from '../lib/layout';
 
 type ResolvedEntry = {
   wc: WishlistCard;
@@ -58,7 +60,7 @@ export function WishlistDetailScreen({ route, navigation }: WishlistDetailScreen
   const { cardWidth: cardW, gap: CARD_GAP } = useCardGrid(columns, { gap: 10, hPadding: spacing.lg });
   const hasCloud = useHasEntitlement('cloud');
 
-  const [wishlist, setWishlist] = useState<Wishlist | null>(null);
+  const [wishlist, setWishlist] = useState<Wishlist | null | undefined>(undefined);
   const [, forceOwned] = useState(0);
   const [showAdd, setShowAdd] = useState(false);
   const [search, setSearch] = useState('');
@@ -118,6 +120,10 @@ export function WishlistDetailScreen({ route, navigation }: WishlistDetailScreen
     await renameWishlist(wishlistId, newName);
     setRenaming(false);
   }, [wishlistId, newName]);
+
+  if (wishlist === null) {
+    return <MissingItem messageKey="wl.missing" onBack={() => smartGoBack(navigation)} />;
+  }
 
   if (!wishlist) {
     return (
@@ -274,7 +280,7 @@ export function WishlistDetailScreen({ route, navigation }: WishlistDetailScreen
 
       {/* Add cards modal */}
       <Modal visible={showAdd} animationType="slide" onRequestClose={() => setShowAdd(false)}>
-        <View style={{ flex: 1, backgroundColor: colors.bg }}>
+        <View style={[{ flex: 1, backgroundColor: colors.bg }, webColumn]}>
           <View style={[s.addHeader, { paddingTop: insets.top + 12 }]}>
             <Text style={s.addTitle}>{t('wl.addCards')}</Text>
             <Pressable

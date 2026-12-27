@@ -16,6 +16,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { DeckDetailScreenProps } from '../navigation';
 import { smartGoBack } from '../lib/nav';
+import { MissingItem } from '../components/MissingItem';
 import { colors, fonts, radii, spacing, pressedStyle } from '../theme';
 import { Icon } from '../components/Icon';
 import { DeckCardPile } from '../components/DeckCardPile';
@@ -55,7 +56,7 @@ export function DeckDetailScreen({ route, navigation }: DeckDetailScreenProps) {
   const [columns, setColumnsState] = useState(getSettings().columns);
   const { cardWidth: cardW, gap: CARD_GAP } = useCardGrid(columns, { gap: 10, hPadding: spacing.lg });
 
-  const [deck, setDeck] = useState<Deck | null>(null);
+  const [deck, setDeck] = useState<Deck | null | undefined>(undefined);
   const [, forceOwned] = useState(0);
   const [showAdd, setShowAdd] = useState(false);
   const [search, setSearch] = useState('');
@@ -170,6 +171,10 @@ export function DeckDetailScreen({ route, navigation }: DeckDetailScreenProps) {
     showToast(t('deck.missingAdded', { n: pendingMissingCards.length }));
     setPendingMissingCards([]);
   }, [pendingMissingCards, t, showToast]);
+
+  if (deck === null) {
+    return <MissingItem messageKey="deck.missing" onBack={() => smartGoBack(navigation)} />;
+  }
 
   if (!deck) {
     return (

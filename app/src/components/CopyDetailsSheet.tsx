@@ -15,6 +15,7 @@ import { currencySymbol, fromEur, toEur } from '../lib/currency';
 import { isFeatureEnabled } from '../lib/settings';
 import { CONDITION_MULTIPLIER } from '../lib/prices';
 import type { CardCondition, CardLanguage } from '../types';
+import { webColumn } from '../lib/layout';
 
 const CONDITIONS: CardCondition[] = ['NM', 'LP', 'MP', 'HP', 'DMG'];
 const LANGUAGES: CardLanguage[] = ['EN', 'JP', 'ES', 'FR', 'DE', 'IT', 'CN', 'KR'];
@@ -231,6 +232,7 @@ export function CopyDetailsSheet({ visible, code, suffix, onClose }: Props) {
 const s = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: 'rgba(21,22,26,0.75)', justifyContent: 'flex-end' },
   sheet: {
+    ...webColumn,
     backgroundColor: colors.surface,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
