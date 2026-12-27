@@ -214,6 +214,12 @@ def _html_of(resp):
     return resp.text
 
 
+_PRODUCT_KIND_RE = re.compile(
+    r"^(?:(?:BOOSTER PACK|EXTRA BOOSTER|PREMIUM BOOSTER|ULTRA DECK|STARTER DECK(?: EX)?)\s*)(?=-)",
+    re.IGNORECASE,
+)
+
+
 def clean_set_name(raw):
     """De '-THE TIME OF BATTLE- [OP-16]' deja 'THE TIME OF BATTLE'."""
     if not raw:
@@ -221,6 +227,8 @@ def clean_set_name(raw):
     s = raw.strip()
     # Quitar el sufijo entre corchetes [OP-16]
     s = re.sub(r"\[[^\]]*\]\s*$", "", s).strip()
+    # Los productos nuevos anteponen el tipo: "BOOSTER PACK -NOMBRE-"
+    s = _PRODUCT_KIND_RE.sub("", s)
     # Quitar guiones decorativos de los extremos
     s = s.strip("-").strip()
     return s
@@ -515,6 +523,10 @@ def parse_cards(html, page_url):
         block_txt = _div_text(dl, ".block")
         feature_txt = _div_text(dl, ".feature")
         effect_txt = _div_text(dl, ".text")
+        # El sitio mete dentro de .getInfo los botones "CARDS" y "Product
+        # Information"; sin quitarlos acaban pegados al nombre del set.
+        for btns in dl.select(".getInfo .getInfoBtnCol"):
+            btns.decompose()
         getinfo_txt = _div_text(dl, ".getInfo")
 
         attr_el = dl.select_one(".attribute i")
