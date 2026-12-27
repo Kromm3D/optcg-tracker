@@ -15,6 +15,9 @@
 // se distinguen los nuevos de los borrados). La sincronización en tiempo real
 // entre dispositivos (realtime) queda fuera de v1.
 //
+// Los datos locales tienen dueño (lib/accountData.ts): antes de sincronizar otra
+// cuenta se apartan y se ponen los suyos (lib/accountSwap.ts).
+//
 // Riesgo conocido: un documento se lee y se escribe en varias llamadas, sin
 // transacción. Dos dispositivos subiéndolo a la vez pueden, raras veces, dejar
 // cartas distintas con el mismo `updated_at`, sin error, hasta que se vuelva a
@@ -22,6 +25,8 @@
 
 import { Platform } from 'react-native';
 import { supabase } from './supabase';
+import { loadedOwner } from './accountData';
+import { ensureOwner } from './accountSwap';
 import { getUser, onAuthChange } from './auth';
 import { hasEntitlement, isPremium, loadEntitlements, subscribe as subEntitlements } from './entitlements';
 import { pushPremiumBadge } from './friends';
@@ -136,9 +141,19 @@ export async function syncNow(): Promise<void> {
 let queue: Promise<void> = Promise.resolve();
 
 /** Ejecuta las syncs de una en una y mantiene el estado para la UI. */
-function enqueue(label: string, job: () => Promise<void>): Promise<void> {
+function enqueue(label: string, job: (uid: string) => Promise<void>): Promise<void> {
   queue = queue.then(async () => {
-    if (!supabase || !userId) return;
+    const uid = userId;
+    if (!supabase || !uid) return;
+    // Antes que nada, también sin suscripción: lo que se edite con esta sesión
+    // tiene que quedar en los datos de esta cuenta.
+    try {
+      await ensureOwner(uid);
+    } catch (e) {
+      console.warn(`[sync] ${label} account error:`, e);
+      setStatus('error');
+      return;
+    }
     // Sync es de suscripción 'cloud' (siempre concedida con PREMIUM_ENABLED
     // apagado). La sesión, amigos y perfil público no pasan por aquí.
     await loadEntitlements();
@@ -146,9 +161,11 @@ function enqueue(label: string, job: () => Promise<void>): Promise<void> {
       setStatus('offline');
       return;
     }
+    // Si la cuenta ha cambiado entre medias, detrás viene su reconcile.
+    if (userId !== uid) return;
     setStatus('syncing');
     try {
-      await job();
+      await job(uid);
       lastSyncedAt = Date.now();
       setStatus('idle');
     } catch (e) {
@@ -176,14 +193,13 @@ async function runEach<T>(items: T[], run: (item: T) => Promise<unknown>): Promi
 
 function reconcileAll(): Promise<void> {
   reconciling = true;
-  return enqueue('reconcile', async () => {
+  return enqueue('reconcile', async (uid) => {
     // Sin esperar al disco, un reconcile al arrancar tomaría lo local por vacío.
     await loadSettings();
-    const uid = userId;
     await runEach(
       [reconcileCollection, reconcileSettings, syncWishlists, syncDecks],
       // Si cambia la cuenta a medias, el resto es del reconcile que viene detrás.
-      (job) => (userId === uid ? job() : Promise.resolve()),
+      (job) => (userId === uid ? job(uid) : Promise.resolve()),
     );
   }).finally(() => {
     reconciling = false;
@@ -191,11 +207,11 @@ function reconcileAll(): Promise<void> {
 }
 
 function pushDomain(domain: SyncDomain): Promise<void> {
-  return enqueue(`push ${domain}`, async () => {
-    if (domain === 'collection') await reconcileCollection();
-    else if (domain === 'settings') await pushSettings();
-    else if (domain === 'wishlists') await syncWishlists();
-    else if (domain === 'decks') await syncDecks();
+  return enqueue(`push ${domain}`, async (uid) => {
+    if (domain === 'collection') await reconcileCollection(uid);
+    else if (domain === 'settings') await pushSettings(uid);
+    else if (domain === 'wishlists') await syncWishlists(uid);
+    else if (domain === 'decks') await syncDecks(uid);
   });
 }
 
@@ -211,9 +227,8 @@ function pushDomain(domain: SyncDomain): Promise<void> {
 /** Filas por upsert. */
 const UPSERT_CHUNK = 500;
 
-async function reconcileCollection(): Promise<void> {
+async function reconcileCollection(uid: string): Promise<void> {
   const sb = supabase!;
-  const uid = userId!;
   await listCollection();
   const rows = await fetchAll((from, to) =>
     sb
@@ -427,15 +442,16 @@ async function upsertChunked(table: string, rows: Row[]): Promise<void> {
 
 // ─── Settings (LWW, una sola fila jsonb) ────────────────────────────────────
 
-async function reconcileSettings(): Promise<void> {
+async function reconcileSettings(uid: string): Promise<void> {
   const sb = supabase!;
   const { data, error } = await sb
     .from('user_settings')
     .select('data, updated_at')
-    .eq('user_id', userId)
+    .eq('user_id', uid)
     .maybeSingle();
   if (error) throw error;
 
+  assertOwner(uid);
   const local = getCachedSettings();
   const serverMs = toMs(data?.updated_at);
   const localMs = local?.updatedAt ?? 0;
@@ -443,17 +459,18 @@ async function reconcileSettings(): Promise<void> {
   if (data && serverMs >= localMs) {
     await applySettings(data.data as Settings);
   } else if (local) {
-    await pushSettings();
+    await pushSettings(uid);
   }
 }
 
-async function pushSettings(): Promise<void> {
+async function pushSettings(uid: string): Promise<void> {
   const sb = supabase!;
+  assertOwner(uid);
   const local = getCachedSettings();
   if (!local) return;
   const { error } = await sb
     .from('user_settings')
-    .upsert({ user_id: userId, data: local, updated_at: toIso(local.updatedAt) }, { onConflict: 'user_id' });
+    .upsert({ user_id: uid, data: local, updated_at: toIso(local.updatedAt) }, { onConflict: 'user_id' });
   if (error) throw error;
 }
 
@@ -546,16 +563,23 @@ async function pushDoc<T extends SyncDoc>(cfg: DocTable<T>, doc: T, isNew: boole
 async function assertSession(uid: string): Promise<void> {
   const { data } = await supabase!.auth.getSession();
   if (data.session?.user.id !== uid || userId !== uid) throw new Error('session changed during sync');
+  assertOwner(uid);
 }
 
-async function syncDocs<T extends SyncDoc>(cfg: DocTable<T>): Promise<void> {
+/** Lo que hay en memoria es de esta cuenta (en web, otra pestaña puede haberlo
+ *  cambiado). */
+function assertOwner(uid: string): void {
+  if (loadedOwner() !== uid) throw new Error('local data belongs to another account');
+}
+
+async function syncDocs<T extends SyncDoc>(cfg: DocTable<T>, uid: string): Promise<void> {
   const sb = supabase!;
-  const uid = userId!;
   const server = await fetchDocs(cfg, uid);
 
   await assertSession(uid);
 
   const local = await cfg.store.loadForSync();
+  assertOwner(uid);
   const { next, push, remove } = mergeDocs(local, server, uid);
   await cfg.store.replaceAllFromSync(next);
 
@@ -582,7 +606,7 @@ async function syncDocs<T extends SyncDoc>(cfg: DocTable<T>): Promise<void> {
   }
 }
 
-const syncWishlists = () =>
+const syncWishlists = (uid: string) =>
   syncDocs<Wishlist>({
     table: 'wishlists',
     columns: 'id, name, created_at, updated_at',
@@ -612,9 +636,9 @@ const syncWishlists = () =>
         added_at: toIso(c.addedAt),
       })),
     store: wishlistStore,
-  });
+  }, uid);
 
-const syncDecks = () =>
+const syncDecks = (uid: string) =>
   syncDocs<Deck>({
     table: 'decks',
     columns: 'id, name, leader_id, created_at, updated_at',
@@ -633,4 +657,4 @@ const syncDecks = () =>
     toRow: (d) => ({ id: d.id, name: d.name, leader_id: d.leaderId ?? null, created_at: toIso(d.createdAt) }),
     toCardRows: (d) => d.cards.map((c) => ({ deck_id: d.id, code: c.code, qty: c.qty })),
     store: deckStore,
-  });
+  }, uid);

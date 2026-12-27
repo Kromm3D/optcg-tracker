@@ -6,8 +6,9 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Wishlist, WishlistCard } from '../types';
 import { notifyLocalChange } from './syncBus';
+import * as account from './accountData';
 
-const STORAGE_KEY = 'optcg.wishlists.v4';
+const STORAGE_KEY = account.DATA_KEYS.wishlists;
 /** v3 = igual shape que v4, pero sin lápidas (borrar era borrar de verdad). */
 const LEGACY_KEY_V3 = 'optcg.wishlists.v3';
 const LEGACY_KEY = 'optcg.wishlists.v2';
@@ -128,10 +129,13 @@ async function loadRaw(): Promise<WishlistMap> {
 }
 
 async function read(): Promise<WishlistMap> {
+  await account.followOtherTabs();
   if (cache) return cache;
   // Una sola lectura en vuelo: si dos arrancan a la vez, la segunda pisaría con
   // datos viejos lo que se hubiera escrito entre medias.
-  pendingRead ??= loadRaw()
+  pendingRead ??= account
+    .ready()
+    .then(loadRaw)
     .catch((e) => {
       console.warn('[wishlists] read error:', e);
       return {} as WishlistMap;
@@ -154,7 +158,9 @@ async function write(map: WishlistMap, emit = true): Promise<void> {
   cache = map;
   live = liveOnly(map);
   try {
-    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(map));
+    await account.whenWritable();
+    // `cache` y no `map`: tras un cambio de cuenta, `map` sería de la anterior.
+    if (!account.changedElsewhere()) await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(cache));
   } catch (e) {
     console.warn('[wishlists] write error:', e);
   }
@@ -168,6 +174,18 @@ export async function replaceAllFromSync(wishlists: Wishlist[]): Promise<void> {
   for (const wl of wishlists) map[wl.id] = wl;
   await write(map, false);
 }
+
+/** Pone los datos de otra cuenta en memoria y devuelve los que había. No
+ *  escribe en disco: de eso se encarga lib/accountSwap.ts. */
+export function exchangeCache(next: WishlistMap): WishlistMap {
+  const previous = cache ?? {};
+  cache = next;
+  live = liveOnly(next);
+  listeners.forEach((l) => l());
+  return previous;
+}
+
+account.onAccountChanged((disk) => void exchangeCache(JSON.parse(disk(STORAGE_KEY) ?? '{}')));
 
 /**
  * Todo, **incluyendo lápidas**, esperando a la lectura del disco. Sólo para

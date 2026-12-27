@@ -8,8 +8,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import type { CardCondition, CardLanguage, CollectionItem, GradedInfo } from '../types';
 import { notifyLocalChange } from './syncBus';
+import * as account from './accountData';
 
-const STORAGE_KEY = 'optcg.collection.v4';
+const STORAGE_KEY = account.DATA_KEYS.collection;
 /** v3 = igual shape que v4, pero sin tombstones (borrar era borrar de verdad). */
 const LEGACY_KEY_V3 = 'optcg.collection.v3';
 /** v2 = igual shape que v3 salvo los metadatos físicos, todos opcionales. */
@@ -56,7 +57,7 @@ let writeTimer: ReturnType<typeof setTimeout> | null = null;
  *  pestaña dentro de los 300 ms perdía el último toque; en nativo el sistema
  *  no mata el JS en caliente, así que solo se engancha en web. */
 function flushPendingWrite(): void {
-  if (!writeTimer || !cache) return;
+  if (!writeTimer || !cache || account.changedElsewhere()) return;
   clearTimeout(writeTimer);
   writeTimer = null;
   AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(cache)).catch(() => {});
@@ -108,9 +109,12 @@ function pruneTombstones(map: CollectionMap): CollectionMap {
 }
 
 async function read(): Promise<CollectionMap> {
+  await account.followOtherTabs();
   if (cache) return cache;
   if (pendingRead) return pendingRead;
-  pendingRead = loadRaw()
+  pendingRead = account
+    .ready()
+    .then(loadRaw)
     .then((map) => {
       cache = map;
       live = liveOnly(map);
@@ -134,15 +138,48 @@ function write(map: CollectionMap): void {
   // Notificar inmediatamente (la UI se actualiza sin esperar al disco).
   listeners.forEach((l) => l());
   notifyLocalChange('collection');
-  // Persistir en background con debounce: N taps rápidos → 1 sola escritura.
+  persistLater();
+}
+
+/** Persistir en background con debounce: N taps rápidos → 1 sola escritura. */
+function persistLater(): void {
   if (writeTimer) clearTimeout(writeTimer);
   writeTimer = setTimeout(() => {
     writeTimer = null;
-    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(map)).catch((e) =>
-      console.warn('[collection] error escribiendo storage:', e)
-    );
+    persist().catch((e) => console.warn('[collection] error escribiendo storage:', e));
   }, 300);
 }
+
+async function persist(): Promise<void> {
+  await account.whenWritable();
+  // Se escribe lo que hay ahora en memoria, que es del dueño anotado.
+  if (!account.changedElsewhere()) await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(cache));
+}
+
+/** Escribe ya lo pendiente. Para lib/accountSwap.ts, con las escrituras
+ *  retenidas: por eso no pasa por `persist`. */
+export async function flush(): Promise<void> {
+  if (!writeTimer) return;
+  clearTimeout(writeTimer);
+  writeTimer = null;
+  await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(cache));
+}
+
+/** Pone los datos de otra cuenta en memoria y devuelve los que había. No
+ *  escribe en disco: de eso se encarga lib/accountSwap.ts. */
+export function exchangeCache(next: CollectionMap): CollectionMap {
+  const previous = cache ?? {};
+  cache = next;
+  live = liveOnly(next);
+  listeners.forEach((l) => l());
+  return previous;
+}
+
+account.onAccountChanged((disk) => {
+  if (writeTimer) clearTimeout(writeTimer);
+  writeTimer = null;
+  exchangeCache(JSON.parse(disk(STORAGE_KEY) ?? '{}'));
+});
 
 /** Reemplaza toda la colección (usado por la sync al reconciliar). No re-emite
  *  al bus para evitar bucles de sincronización. */
@@ -152,11 +189,7 @@ export function replaceAllFromSync(items: CollectionItem[]): void {
   cache = map;
   live = liveOnly(map);
   listeners.forEach((l) => l());
-  if (writeTimer) clearTimeout(writeTimer);
-  writeTimer = setTimeout(() => {
-    writeTimer = null;
-    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(map)).catch(() => {});
-  }, 300);
+  persistLater();
 }
 
 /**

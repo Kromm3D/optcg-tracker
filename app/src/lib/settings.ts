@@ -3,8 +3,9 @@
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { notifyLocalChange } from './syncBus';
+import * as account from './accountData';
 
-const STORAGE_KEY = 'optcg.settings.v1';
+const STORAGE_KEY = account.SETTINGS_KEY;
 
 export type Language = 'en' | 'es';
 
@@ -126,6 +127,7 @@ const listeners = new Set<() => void>();
 async function read(): Promise<Settings> {
   if (cache) return cache;
   try {
+    await account.ready();
     const raw = await AsyncStorage.getItem(STORAGE_KEY);
     cache = raw ? { ...DEFAULTS, ...(JSON.parse(raw) as Partial<Settings>) } : { ...DEFAULTS };
   } catch (e) {
@@ -139,7 +141,8 @@ async function write(next: Settings, emit = true): Promise<void> {
   const stamped = emit ? { ...next, updatedAt: Date.now() } : next;
   cache = stamped;
   try {
-    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(stamped));
+    await account.whenWritable();
+    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(cache));
   } catch (e) {
     console.warn('[settings] error escribiendo storage:', e);
   }
@@ -151,6 +154,19 @@ async function write(next: Settings, emit = true): Promise<void> {
 export async function applyFromSync(next: Settings): Promise<void> {
   await write({ ...DEFAULTS, ...next }, false);
 }
+
+/** Al cambiar de cuenta los ajustes se quedan, pero sin fecha: los de la
+ *  cuenta nueva ganan (ver lib/accountData.ts, que hace lo mismo en disco). */
+export function forgetSyncStamp(): void {
+  if (cache) cache = { ...cache, updatedAt: 0 };
+}
+
+account.onAccountChanged((disk) => {
+  const raw = disk(STORAGE_KEY);
+  if (!raw) return;
+  cache = { ...DEFAULTS, ...(JSON.parse(raw) as Partial<Settings>) };
+  listeners.forEach((l) => l());
+});
 
 /** Snapshot síncrono actual para la sync (o null si aún no hidratado). */
 export function getCachedSettings(): Settings | null {

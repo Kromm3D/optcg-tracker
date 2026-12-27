@@ -4,9 +4,10 @@
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { notifyLocalChange } from './syncBus';
+import * as account from './accountData';
 import type { SyncMark } from './syncMerge';
 
-const STORAGE_KEY = 'optcg.decks.v3';
+const STORAGE_KEY = account.DATA_KEYS.decks;
 /** v2 = igual shape que v3, pero sin lápidas (borrar era borrar de verdad). */
 const LEGACY_KEY_V2 = 'optcg.decks.v2';
 const LEGACY_KEY = 'optcg.decks.v1';
@@ -90,10 +91,13 @@ async function loadRaw(): Promise<DeckMap> {
 }
 
 async function read(): Promise<DeckMap> {
+  await account.followOtherTabs();
   if (cache) return cache;
   // Una sola lectura en vuelo: si dos arrancan a la vez, la segunda pisaría con
   // datos viejos lo que se hubiera escrito entre medias.
-  pendingRead ??= loadRaw()
+  pendingRead ??= account
+    .ready()
+    .then(loadRaw)
     .catch((e) => {
       console.warn('[decks] read error:', e);
       return {} as DeckMap;
@@ -111,7 +115,9 @@ async function write(map: DeckMap, emit = true): Promise<void> {
   cache = map;
   live = liveOnly(map);
   try {
-    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(map));
+    await account.whenWritable();
+    // `cache` y no `map`: tras un cambio de cuenta, `map` sería de la anterior.
+    if (!account.changedElsewhere()) await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(cache));
   } catch (e) {
     console.warn('[decks] write error:', e);
   }
@@ -123,6 +129,18 @@ async function write(map: DeckMap, emit = true): Promise<void> {
 export function getCachedDecks(): Deck[] {
   return cache ? Object.values(live) : [];
 }
+
+/** Pone los datos de otra cuenta en memoria y devuelve los que había. No
+ *  escribe en disco: de eso se encarga lib/accountSwap.ts. */
+export function exchangeCache(next: DeckMap): DeckMap {
+  const previous = cache ?? {};
+  cache = next;
+  live = liveOnly(next);
+  listeners.forEach((l) => l());
+  return previous;
+}
+
+account.onAccountChanged((disk) => void exchangeCache(JSON.parse(disk(STORAGE_KEY) ?? '{}')));
 
 /**
  * Todo, **incluyendo lápidas**, esperando a la lectura del disco. Sólo para
