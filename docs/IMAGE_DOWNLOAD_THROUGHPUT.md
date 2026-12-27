@@ -103,8 +103,50 @@ adb exec-out run-as com.kromm.horohorotcg sh -c 'find files/cards -type f ! -nam
 adb shell "cat /proc/net/dev | grep wlan0"
 ```
 
-Móvil de pruebas: serie `ORCYSGQCT4AATGF6`; paquete `com.kromm.horohorotcg`.
+Paquete `com.kromm.horohorotcg`.
+
+## Medida del tamaño (2026-12-27)
+
+Muestra de 100 de las 5187 variantes (el catálogo ha crecido desde las 4672 de
+arriba), estratificada por set, con `HEAD` y 4 peticiones a la vez. Las 100
+contestaron 200, `image/png`, con `Content-Length`.
+
+| | |
+|---|---|
+| Media | 305 KB |
+| Mediana | 210 KB |
+| Mínimo / máximo | 144 KB / 2,19 MB |
+| **Total estimado** | **1,6 GB** (IC 95 %: 1,2 – 2,0 GB) |
+
+El margen es ancho porque 6 de las 100 pesan entre 1,2 y 2,2 MB (casi todas
+paralelas); las otras 94 promedian 210 KB. El box art añade unos 2 MB. A
+200 KB/s, lo medido en el móvil con mala señal, el pack entero son unas
+2 h 15 min: con ese enlace ningún cambio de código lo hace rápido.
 
 ## Estado
 
-Rama creada, **sin cambios de código todavía**. Primer paso: medir (punto 1).
+Implementado el 2026-12-27 en `imagePrefetch.ts`, `imageStore.ts` y Ajustes.
+**Sin probar en un móvil**: verificado con una simulación en Node (los dos
+módulos transpilados, con `expo-file-system` y reloj falsos), typecheck, export
+web y capturas de la sección de Ajustes forzada en web.
+
+- **Concurrencia 5 fija** (el límite por host de OkHttp). No se hizo adaptativa.
+- **Fallos:** 404/410 cuentan esa imagen y siguen. Red, servidor, datos que no
+  son una imagen (portal de acceso) o 30 s sin un byte se reintentan a 1, 3 y
+  8 s; 15 fallos seguidos sin ningún éxito pausan y lo dicen. Disco lleno pausa
+  al momento. Pausar corta las descargas en vuelo (`AbortSignal`).
+- **Progreso:** MB en disco / total estimado, velocidad suavizada y tiempo
+  restante.
+
+Pendiente:
+
+- Probar en el móvil: que cancelar y el corte por cuelgue funcionan de verdad
+  en el nativo, y medir la velocidad con buena señal (punto 1).
+- La descarga no sigue con la app en segundo plano de forma garantizada ni
+  impide que se apague la pantalla (haría falta otra dependencia o un servicio
+  nativo).
+- Un 403/5xx permanente en 4 o más imágenes seguidas dentro de lo que falte
+  puede volver a pausar la descarga en el mismo sitio. No se ha visto.
+- Idea sin hacer (punto 5): descargar solo los sets de los que se tienen
+  cartas. Necesita un selector en Ajustes, leer la colección al montar la cola
+  y que "descargado" distinga pack parcial de completo.
