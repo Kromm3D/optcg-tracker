@@ -18,6 +18,8 @@
 import { Platform } from 'react-native';
 import { supabase } from './supabase';
 import { getUser, onAuthChange } from './auth';
+import { hasEntitlement, isPremium, loadEntitlements, subscribe as subEntitlements } from './entitlements';
+import { pushPremiumBadge } from './friends';
 import { onLocalChange, type SyncDomain } from './syncBus';
 import type { CollectionItem, Wishlist } from '../types';
 import {
@@ -81,8 +83,10 @@ if (supabase) {
     const nextId = u?.id ?? null;
     if (nextId === userId) return;
     userId = nextId;
-    if (userId) void reconcileAll();
-    else setStatus('idle');
+    if (userId) {
+      void reconcileAll();
+      void pushPremiumBadge(isPremium());
+    } else setStatus('idle');
   });
 
   // Cambios locales → push con debounce (solo si hay sesión). Si hay un
@@ -94,6 +98,14 @@ if (supabase) {
       pushTimers[domain] = undefined;
       void pushDomain(domain);
     }, PUSH_DEBOUNCE_MS);
+  });
+
+  // Si cambia el entitlement con sesión iniciada (compra), se sincroniza sin
+  // esperar a un re-login.
+  subEntitlements(() => {
+    if (!userId) return;
+    if (hasEntitlement('cloud')) void reconcileAll();
+    void pushPremiumBadge(isPremium());
   });
 
   // Web: una pestaña abierta no se enteraba de lo hecho en otro dispositivo
@@ -121,6 +133,13 @@ let queue: Promise<void> = Promise.resolve();
 function enqueue(label: string, job: () => Promise<void>): Promise<void> {
   queue = queue.then(async () => {
     if (!supabase || !userId) return;
+    // Sync es de suscripción 'cloud' (siempre concedida con PREMIUM_ENABLED
+    // apagado). La sesión, amigos y perfil público no pasan por aquí.
+    await loadEntitlements();
+    if (!hasEntitlement('cloud')) {
+      setStatus('offline');
+      return;
+    }
     setStatus('syncing');
     try {
       await job();

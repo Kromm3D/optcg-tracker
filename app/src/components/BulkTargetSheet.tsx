@@ -17,7 +17,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, fonts, radii, spacing, pressedStyle, pressedSurface } from '../theme';
 import { Icon } from './Icon';
 import { Counter } from './Counter';
+import { PremiumLimitModal } from './PremiumLimitModal';
 import { useT } from '../lib/i18n';
+import { useLimit } from '../lib/entitlements';
 import type { BulkTarget } from './BulkActionBar';
 import { adjust } from '../lib/collection';
 import { getTradeQty, setTradeOverride } from '../lib/trade';
@@ -48,6 +50,9 @@ export function BulkTargetSheet({ visible, target, selections, onClose, onDone }
   const [newName, setNewName] = useState('');
   const [chooseIndividually, setChooseIndividually] = useState(false);
   const [individualQtys, setIndividualQtys] = useState<Record<string, number>>({});
+  const [showWlLimit, setShowWlLimit] = useState(false);
+  const wishlistLimit = useLimit('wishlists');
+  const atWlLimit = wishlistLimit !== null && wishlists.length >= wishlistLimit;
 
   const needsPick = target === 'deck' || target === 'wishlist';
 
@@ -89,6 +94,11 @@ export function BulkTargetSheet({ visible, target, selections, onClose, onDone }
 
   const handleCreateWL = async () => {
     if (!newName.trim()) return;
+    if (atWlLimit) {
+      setCreating(false);
+      setShowWlLimit(true);
+      return;
+    }
     const wl = await createWishlist(newName.trim());
     setCreating(false);
     setNewName('');
@@ -134,7 +144,11 @@ export function BulkTargetSheet({ visible, target, selections, onClose, onDone }
       <Pressable style={s.backdrop} onPress={onClose}>
         <Pressable style={[s.sheet, { paddingBottom: insets.bottom + 20 }]} onPress={() => {}}>
           <View style={s.handle} />
-          <Text style={s.title}>{t('bulk.addTitle', { n: selections.length })}</Text>
+          <Text style={s.title}>
+            {selections.length === 1
+              ? t('bulk.addTitleOne')
+              : t('bulk.addTitle', { n: selections.length })}
+          </Text>
           <Text style={s.subtitle}>{targetLabel}</Text>
 
           {/* Quantity stepper */}
@@ -241,13 +255,15 @@ export function BulkTargetSheet({ visible, target, selections, onClose, onDone }
                 </View>
               ) : (
                 <Pressable
-                  style={({ pressed }) => [s.newRow, pressed && pressedStyle]}
-                  onPress={() => setCreating(true)}
+                  style={({ pressed }) => [s.newRow, atWlLimit && s.newRowLocked, pressed && pressedStyle]}
+                  onPress={() => (atWlLimit ? setShowWlLimit(true) : setCreating(true))}
                   accessibilityRole="button"
                   accessibilityLabel={t('wl.newWishlist')}
                 >
-                  <Icon name="plus" size={16} color={colors.accent} />
-                  <Text style={s.newRowText}>{t('wl.newWishlist')}</Text>
+                  <Icon name={atWlLimit ? 'sparkle' : 'plus'} size={16} color={atWlLimit ? colors.textMut : colors.accent} />
+                  <Text style={[s.newRowText, atWlLimit && s.newRowTextLocked]}>
+                    {atWlLimit ? `${t('wl.newWishlist')} · ${wishlists.length}/${wishlistLimit}` : t('wl.newWishlist')}
+                  </Text>
                 </Pressable>
               ))}
             </ScrollView>
@@ -264,6 +280,13 @@ export function BulkTargetSheet({ visible, target, selections, onClose, onDone }
           </Pressable>
         </Pressable>
       </Pressable>
+
+      <PremiumLimitModal
+        visible={showWlLimit}
+        onClose={() => setShowWlLimit(false)}
+        title={t('premium.wishlistLimitTitle')}
+        body={t('premium.wishlistLimitBody', { n: String(wishlistLimit ?? '') })}
+      />
     </Modal>
   );
 }
@@ -308,6 +331,8 @@ const s = StyleSheet.create({
     borderWidth: 1, borderColor: colors.border, borderStyle: 'dashed',
   },
   newRowText: { fontSize: 14, fontFamily: fonts.uiSemi, color: colors.accent },
+  newRowLocked: { borderStyle: 'solid', opacity: 0.7 },
+  newRowTextLocked: { color: colors.textMut },
   createBox: { flexDirection: 'row', gap: 8, alignItems: 'center' },
   nameInput: {
     flex: 1, height: 44, borderRadius: radii.lg,

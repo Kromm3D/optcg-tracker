@@ -20,6 +20,7 @@ import type {
   Wishlist,
 } from '../types';
 import type { Deck } from './decks';
+import { PREMIUM_ENABLED } from '../config';
 
 let edgesCache: FriendEdge[] = [];
 const listeners = new Set<() => void>();
@@ -46,6 +47,13 @@ export interface FriendsResult {
 
 const toMs = (iso: string | null | undefined): number => (iso ? Date.parse(iso) : 0);
 
+// `profiles.is_premium` no está en supabase/migrations/ (solo en producción):
+// no se pide mientras premium esté apagado, para que una base creada desde las
+// migraciones siga funcionando.
+export const PROFILE_COLUMNS: string = PREMIUM_ENABLED
+  ? 'id, username, display_name, avatar_url, is_premium'
+  : 'id, username, display_name, avatar_url';
+
 /** Busca usuarios por username (prefijo, case-insensitive), excluyéndote a ti. */
 export async function searchUsers(query: string): Promise<FriendProfile[]> {
   const q = query.trim();
@@ -53,14 +61,14 @@ export async function searchUsers(query: string): Promise<FriendProfile[]> {
   const me = getUser()?.id;
   const { data, error } = await supabase
     .from('profiles')
-    .select('id, username, display_name, avatar_url')
+    .select(PROFILE_COLUMNS)
     .ilike('username', `${q}%`)
     .limit(20);
   if (error) {
     console.warn('[friends] searchUsers error:', error.message);
     return [];
   }
-  return (data as FriendProfile[]).filter((p) => p.id !== me);
+  return (data as unknown as FriendProfile[]).filter((p) => p.id !== me);
 }
 
 /** Refresca la lista de relaciones (pending + accepted) del usuario actual. */
@@ -86,9 +94,9 @@ export async function refreshEdges(): Promise<FriendEdge[]> {
   if (otherIds.length) {
     const { data: profs } = await supabase
       .from('profiles')
-      .select('id, username, display_name, avatar_url')
+      .select(PROFILE_COLUMNS)
       .in('id', otherIds);
-    for (const p of (profs as FriendProfile[]) ?? []) profileMap.set(p.id, p);
+    for (const p of (profs as unknown as FriendProfile[]) ?? []) profileMap.set(p.id, p);
   }
 
   edgesCache = rows
@@ -102,6 +110,21 @@ export async function refreshEdges(): Promise<FriendEdge[]> {
     .filter((e): e is FriendEdge => e !== null);
   notify();
   return edgesCache;
+}
+
+/**
+ * Refleja `isPremium()` (lib/entitlements.ts) en `profiles.is_premium`, para
+ * que los amigos vean la insignia sin tener que consultar mis entitlements
+ * (que son locales a mi dispositivo). Es puramente cosmético — no cuesta
+ * ancho de banda recurrente, así que no depende de 'cloud' como el resto del
+ * sync; sólo de estar registrado. RLS ya permite `UPDATE ... WHERE id =
+ * auth.uid()`, ninguna migración de política adicional hace falta.
+ */
+export async function pushPremiumBadge(premium: boolean): Promise<void> {
+  const me = getUser()?.id;
+  if (!PREMIUM_ENABLED || !supabase || !me) return;
+  const { error } = await supabase.from('profiles').update({ is_premium: premium }).eq('id', me);
+  if (error) console.warn('[friends] pushPremiumBadge error:', error.message);
 }
 
 /** Amigos confirmados. */

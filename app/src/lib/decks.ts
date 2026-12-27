@@ -35,6 +35,9 @@ export interface Deck {
   deleted?: boolean;
   /** Última versión que se sabe que está en el servidor. Ver lib/syncMerge.ts. */
   synced?: SyncMark;
+  /** Archivado: fuera de la lista activa y del tope de premium, nunca se borra.
+   *  Solo local (no hay columna en el servidor). */
+  archived?: boolean;
 }
 
 type DeckMap = Record<string, Deck>;
@@ -141,7 +144,11 @@ export async function markSynced(ids: Map<string, number>, user: string): Promis
 /** Reemplaza todos los decks (usado por la sync, incluye lápidas). No re-emite al bus. */
 export async function replaceAllFromSync(decks: Deck[]): Promise<void> {
   const map: DeckMap = {};
-  for (const d of decks) map[d.id] = d;
+  // Una versión llegada del servidor no trae `archived`: se conserva el local.
+  for (const d of decks) {
+    const archived = d.archived ?? cache?.[d.id]?.archived;
+    map[d.id] = archived === undefined || isTombstone(d) ? d : { ...d, archived };
+  }
   await write(map, false);
 }
 
@@ -189,6 +196,15 @@ export async function deleteDeck(id: string): Promise<void> {
   const map = { ...(await read()) };
   if (!map[id]) return;
   map[id] = { id, name: '', cards: [], createdAt: map[id].createdAt, updatedAt: Date.now(), deleted: true, synced: map[id].synced };
+  await write(map);
+}
+
+/** Archiva o restaura un mazo. No toca `updatedAt`: es un cambio solo local y
+ *  no debe ganar a un borrado o una edición hechos en otro dispositivo. */
+export async function archiveDeck(id: string, archived: boolean): Promise<void> {
+  const map = { ...(await read()) };
+  if (!map[id] || isTombstone(map[id])) return;
+  map[id] = { ...map[id], archived };
   await write(map);
 }
 

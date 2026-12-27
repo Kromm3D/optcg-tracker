@@ -180,6 +180,8 @@ export interface FriendProfile {
   username: string;
   display_name: string | null;
   avatar_url: string | null;
+  /** Insignia cosmética de premium (solo se pide con PREMIUM_ENABLED). */
+  is_premium?: boolean;
 }
 
 /** A friendship edge plus the other party's profile, as shown in the UI. */

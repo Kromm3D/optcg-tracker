@@ -37,10 +37,14 @@ import { ScanScreen }            from './src/screens/ScanScreen';
 import { SettingsScreen }        from './src/screens/SettingsScreen';
 import { WishlistDetailScreen }  from './src/screens/WishlistDetailScreen';
 import { AccountScreen }         from './src/screens/AccountScreen';
+import { PremiumScreen }         from './src/screens/PremiumScreen';
+import { StatsScreen }           from './src/screens/StatsScreen';
 import { FriendsScreen }         from './src/screens/FriendsScreen';
 import { initImageStore } from './src/lib/imageStore';
+import { MatchesScreen }         from './src/screens/MatchesScreen';
 import { FriendProfileScreen }   from './src/screens/FriendProfileScreen';
 import { PublicBinderScreen }    from './src/screens/PublicBinderScreen';
+import { PublicWishlistScreen }  from './src/screens/PublicWishlistScreen';
 import { ProfileOnboardingScreen } from './src/screens/ProfileOnboardingScreen';
 import { loadSettings }          from './src/lib/settings';
 import { PUBLIC_WEB_BASE }       from './src/config';
@@ -50,6 +54,7 @@ import { ToastProvider }    from './src/components/Toast';
 import { colors, fonts, pressedStyle, HIT_SLOP, themeMode } from './src/theme';
 import { useT }             from './src/lib/i18n';
 import { checkForUpdate, getPendingUpdate, subscribe as subRemoteIndex } from './src/lib/remoteIndex';
+import { checkForPriceUpdate } from './src/lib/remotePrices';
 import { initPriceHistory } from './src/lib/priceHistory';
 import { MAX_CONTENT_WIDTH } from './src/lib/layout';
 import type { TKey }        from './src/i18n/en';
@@ -239,6 +244,7 @@ const LINKING = {
   config: {
     screens: {
       PublicBinder: 'u/:username',
+      PublicWishlist: 'u/:username/wishlist',
       Detail: 'card/:code',
     },
   },
@@ -279,6 +285,7 @@ export default function App() {
     if (fontsLoaded) {
       void initImageStore().then(() => setStoreReady(true));
       checkForUpdate();
+      void checkForPriceUpdate();
       void initPriceHistory();
     }
   }, [fontsLoaded]);
@@ -344,9 +351,13 @@ export default function App() {
           <Stack.Screen name="Settings"       component={SettingsScreen}       options={{ headerShown: false }} />
           <Stack.Screen name="WishlistDetail" component={WishlistDetailScreen} options={{ headerShown: false }} />
           <Stack.Screen name="Account"        component={AccountScreen}        options={{ headerShown: false }} />
+          <Stack.Screen name="Premium"        component={PremiumScreen}        options={{ headerShown: false }} />
+          <Stack.Screen name="Stats"          component={StatsScreen}          options={{ headerShown: false }} />
           <Stack.Screen name="Friends"        component={FriendsScreen}        options={{ headerShown: false }} />
+          <Stack.Screen name="Matches"        component={MatchesScreen}        options={{ headerShown: false }} />
           <Stack.Screen name="FriendProfile"  component={FriendProfileScreen}  options={{ headerShown: false }} />
           <Stack.Screen name="PublicBinder"   component={PublicBinderScreen}   options={{ headerShown: false }} />
+          <Stack.Screen name="PublicWishlist" component={PublicWishlistScreen} options={{ headerShown: false }} />
         </Stack.Navigator>
 
         {showTabBar && (

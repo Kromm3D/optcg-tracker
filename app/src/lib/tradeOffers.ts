@@ -11,8 +11,10 @@
 //
 // Ver supabase/migrations/0003_trade_offers.sql para el modelo y las políticas.
 
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from './supabase';
 import { getUser } from './auth';
+import { PROFILE_COLUMNS } from './friends';
 import type { FriendProfile } from '../types';
 
 /** Lado de una línea de la oferta, desde el punto de vista del proponente. */
@@ -37,6 +39,9 @@ export interface TradeOffer {
   /** Perfil de la otra parte, sea quien sea de los dos. */
   counterparty: FriendProfile | null;
   items: TradeOfferItem[];
+  /** ms en que YO lo apliqué a mi colección, o null si aún no. Cada parte
+   *  aplica la suya — ver applyAcceptedOffer. */
+  appliedAt: number | null;
 }
 
 export interface TradeOfferResult {
@@ -47,8 +52,34 @@ export interface TradeOfferResult {
 
 const toMs = (iso: string | null | undefined): number => (iso ? Date.parse(iso) : 0);
 
+// ─── Marca local de "ya aplicado" ───────────────────────────────────────────
+// Además de la columna del servidor (migración 0006), se guarda en el
+// dispositivo: sin la migración aplicada es la única protección contra mover
+// las cartas dos veces.
+
+const APPLIED_KEY = 'optcg.tradeApplied.v1';
+const OFFER_COLUMNS = 'id, from_user, to_user, status, note, created_at';
+
+type AppliedMap = Record<string, number>; // `${userId}:${offerId}` → ms
+
+async function readApplied(): Promise<AppliedMap> {
+  const raw = await AsyncStorage.getItem(APPLIED_KEY);
+  return raw ? (JSON.parse(raw) as AppliedMap) : {};
+}
+
+async function markApplied(key: string, at: number): Promise<void> {
+  const map = await readApplied();
+  map[key] = at;
+  await AsyncStorage.setItem(APPLIED_KEY, JSON.stringify(map));
+}
+
+/** ¿El error es porque la base aún no tiene las columnas de la 0006? */
+const isMissingColumn = (e: { code?: string; message?: string }): boolean =>
+  e.code === '42703' || e.code === 'PGRST204' || /applied_at/.test(e.message ?? '');
+
 let cache: TradeOffer[] = [];
 const listeners = new Set<() => void>();
+const applying = new Set<string>();
 
 export function subscribe(listener: () => void): () => void {
   listeners.add(listener);
@@ -72,6 +103,17 @@ export function getOffersWith(userId: string): TradeOffer[] {
   return cache.filter((o) => o.counterparty?.id === userId);
 }
 
+interface OfferRow {
+  id: string;
+  from_user: string;
+  to_user: string;
+  status: string;
+  note: string | null;
+  created_at: string;
+  from_applied_at?: string | null;
+  to_applied_at?: string | null;
+}
+
 /**
  * Recarga todas mis ofertas (enviadas y recibidas) con sus líneas.
  *
@@ -87,17 +129,23 @@ export async function refreshOffers(): Promise<TradeOffer[]> {
     return cache;
   }
 
-  const { data: offers, error } = await supabase
-    .from('trade_offers')
-    .select('id, from_user, to_user, status, note, created_at')
-    .or(`from_user.eq.${me},to_user.eq.${me}`)
-    .order('created_at', { ascending: false });
+  const db = supabase;
+  const query = (columns: string) =>
+    db
+      .from('trade_offers')
+      .select(columns)
+      .or(`from_user.eq.${me},to_user.eq.${me}`)
+      .order('created_at', { ascending: false });
+
+  let res = await query(`${OFFER_COLUMNS}, from_applied_at, to_applied_at`);
+  if (res.error && isMissingColumn(res.error)) res = await query(OFFER_COLUMNS);
+  const { data: offers, error } = res;
 
   if (error) {
     console.warn('[tradeOffers] refresh error:', error.message);
     return cache;
   }
-  const rows = offers ?? [];
+  const rows = (offers ?? []) as unknown as OfferRow[];
   if (!rows.length) {
     cache = [];
     listeners.forEach((l) => l());
@@ -120,10 +168,11 @@ export async function refreshOffers(): Promise<TradeOffer[]> {
   const profiles = new Map<string, FriendProfile>();
   const { data: profs } = await supabase
     .from('profiles')
-    .select('id, username, display_name, avatar_url')
+    .select(PROFILE_COLUMNS)
     .in('id', otherIds);
-  for (const p of (profs as FriendProfile[]) ?? []) profiles.set(p.id, p);
+  for (const p of (profs as unknown as FriendProfile[]) ?? []) profiles.set(p.id, p);
 
+  const applied = await readApplied();
   cache = rows.map((o) => {
     const outgoing = o.from_user === me;
     return {
@@ -134,6 +183,7 @@ export async function refreshOffers(): Promise<TradeOffer[]> {
       outgoing,
       counterparty: profiles.get(outgoing ? o.to_user : o.from_user) ?? null,
       items: byOffer.get(o.id) ?? [],
+      appliedAt: toMs(outgoing ? o.from_applied_at : o.to_applied_at) || applied[`${me}:${o.id}`] || null,
     };
   });
   listeners.forEach((l) => l());
@@ -210,11 +260,53 @@ export const cancelOffer = (id: string) => transition(id, 'cancelled');
  *
  * Los lados se interpretan desde el punto de vista del proponente, así que el
  * signo se invierte para el destinatario.
+ *
+ * Idempotente por parte: reclama mi columna (`from_applied_at` o
+ * `to_applied_at`) con un update condicional (`is null`) antes de tocar la
+ * colección, así otro dispositivo mío no puede aplicarlo otra vez. Cada parte
+ * tiene la suya: que la otra persona lo aplique no me quita el botón a mí. Sin
+ * la migración 0006 solo protege la marca local de este dispositivo.
  */
-export async function applyAcceptedOffer(offer: TradeOffer): Promise<void> {
-  const { adjust } = await import('./collection');
-  for (const item of offer.items) {
-    const iAmGivingIt = offer.outgoing ? item.side === 'give' : item.side === 'receive';
-    await adjust(item.code, item.suffix, iAmGivingIt ? -item.qty : item.qty);
+export async function applyAcceptedOffer(offer: TradeOffer): Promise<{ ok: boolean; alreadyApplied?: boolean }> {
+  const me = getUser()?.id;
+  if (!supabase || !me) return { ok: false };
+  if (offer.status !== 'accepted') return { ok: false };
+  const key = `${me}:${offer.id}`;
+  // El Set cubre el doble tap: se llena antes del primer await.
+  if (offer.appliedAt || applying.has(key)) return { ok: true, alreadyApplied: true };
+  applying.add(key);
+  try {
+    if ((await readApplied())[key]) return { ok: true, alreadyApplied: true };
+
+    const column = offer.outgoing ? 'from_applied_at' : 'to_applied_at';
+    const now = Date.now();
+    const { data, error } = await supabase
+      .from('trade_offers')
+      .update({ [column]: new Date(now).toISOString() })
+      .eq('id', offer.id)
+      .is(column, null)
+      .select('id');
+    if (error && !isMissingColumn(error)) {
+      console.warn('[tradeOffers] applyAcceptedOffer claim error:', error.message);
+      return { ok: false };
+    }
+    if (!error && (!data || data.length === 0)) {
+      // Otro dispositivo se quedó el guard antes.
+      await refreshOffers();
+      return { ok: true, alreadyApplied: true };
+    }
+
+    // La marca va antes de mover cartas: si algo se corta, mejor no aplicar que
+    // aplicar dos veces.
+    await markApplied(key, now);
+    const { adjust } = await import('./collection');
+    for (const item of offer.items) {
+      const iAmGivingIt = offer.outgoing ? item.side === 'give' : item.side === 'receive';
+      await adjust(item.code, item.suffix, iAmGivingIt ? -item.qty : item.qty);
+    }
+    await refreshOffers();
+    return { ok: true };
+  } finally {
+    applying.delete(key);
   }
 }

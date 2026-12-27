@@ -1,26 +1,30 @@
 // Precios de mercado de cartas One Piece TCG.
 //
-// Fuente primaria: data/prices.json generado por scripts/build_prices.py
-// (scrapea Cardmarket, se actualiza semanalmente y se sirve via jsDelivr CDN).
+// Fuente primaria: data/prices.json generado por scripts/build_prices_cardtrader.py
+// (API de CardTrader, se actualiza a diario y se sirve via jsDelivr CDN). Antes
+// venia del feed publico de Cardmarket (build_prices_bulk.py, aun en el repo);
+// se cambio porque CardTrader expone el codigo impreso de cada carta
+// directamente en cada listado, lo que hace el emparejamiento code->variante
+// mucho mas directo que adivinar por orden de alta.
 //
 // Fallback: estimacion por rareza cuando la carta no tiene precio real cargado.
 
 import type { Card } from '../types';
 
 // ---------------------------------------------------------------------------
-// Carga del fichero de precios (generado por build_prices.py)
+// Carga del fichero de precios (generado por build_prices_bulk.py)
 // ---------------------------------------------------------------------------
 
-interface PriceEntry {
+export interface PriceEntry {
   product_url?: string;
   updated?: string;
-  // Campos legacy — nunca escritos por build_prices.py pero tolerados para
-  // compatibilidad con entradas antiguas que pudiera tener el usuario.
+  // Campos legacy — nunca escritos por build_prices_bulk.py pero tolerados
+  // para compatibilidad con entradas antiguas que pudiera tener el usuario.
   trend?: number | null;
   low?: number | null;
 }
 
-interface PricesPayload {
+export interface PricesPayload {
   generated: string;
   source: string;
   currency: string;
@@ -31,17 +35,51 @@ interface PricesPayload {
 // @ts-ignore - evita que tsc infiera el tipo literal del JSON enorme
 import rawPrices from '../data/prices.json';
 
-const _payload = rawPrices as PricesPayload;
-
-/** Mapa variant_key -> { trend, low } cargado desde prices.json. */
-const PRICE_MAP: Record<string, PriceEntry> = _payload.prices ?? {};
+// `let` (bindings vivos de ESM), no `const`: lib/remotePrices.ts reasigna
+// esto in situ cuando encuentra un prices.json mas nuevo en el CDN. Los
+// modulos que hacen `import { PRICE_MAP... }`-style y leen el valor en el
+// momento de uso (no lo destructuran al importar) ven el cambio solos — de
+// ahi que todas las funciones de abajo lean `PRICE_MAP[...]` dentro del
+// cuerpo de la funcion, nunca en una constante capturada al importar.
+let PRICE_MAP: Record<string, PriceEntry> = (rawPrices as PricesPayload).prices ?? {};
 
 /** Metadatos del fichero de precios (para mostrar "actualizado el ..."). */
-export const PRICES_META = {
-  generated: _payload.generated ?? '',
-  source: _payload.source ?? '',
-  fetched: _payload.fetched ?? 0,
+export let PRICES_META = {
+  generated: (rawPrices as PricesPayload).generated ?? '',
+  source: (rawPrices as PricesPayload).source ?? '',
+  fetched: (rawPrices as PricesPayload).fetched ?? 0,
 };
+
+// Listeners que quieren saber cuando PRICE_MAP/PRICES_META cambian in situ
+// (remotePrices.ts los actualiza en segundo plano, en un momento
+// indeterminado tras el arranque). Sin esto, un modulo que lea
+// PRICES_META.generated una sola vez al iniciar -- como priceHistory.ts --
+// se queda para siempre con el valor bundleado si el refresco del CDN llega
+// despues de esa lectura (que, al ser I/O real, SIEMPRE llega despues de una
+// lectura sincrona hecha en el mismo tick). Ver priceHistory.ts.
+const listeners = new Set<() => void>();
+
+/** Se suscribe a cambios de PRICE_MAP/PRICES_META. Devuelve la funcion para desuscribirse. */
+export function subscribeToPrices(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/**
+ * Aplica un payload de precios (descargado del CDN) in situ, reemplazando
+ * PRICE_MAP/PRICES_META. Ver lib/remotePrices.ts — a diferencia del indice de
+ * cartas, un refresco de precios es de bajo riesgo y se aplica sin pedir
+ * confirmacion al usuario.
+ */
+export function applyPricesPayload(payload: PricesPayload): void {
+  PRICE_MAP = payload.prices ?? {};
+  PRICES_META = {
+    generated: payload.generated ?? '',
+    source: payload.source ?? '',
+    fetched: payload.fetched ?? 0,
+  };
+  listeners.forEach((l) => l());
+}
 
 // ---------------------------------------------------------------------------
 // Estimacion de fallback por rareza
@@ -70,21 +108,23 @@ const RARITY_BASE: Record<string, number> = {
  * Prioridad:
  *   1. trend real para la clave exacta "{code}{suffix}"
  *   2. low real para la clave exacta
- *   3. trend real para la variante base "{code}"
- *   4. low real para la variante base
- *   5. Estimacion por rareza (fallback cuando prices.json esta vacio)
+ *   3. Estimacion por rareza
+ *
+ * NO cae al precio de la variante base ("{code}", sin suffix) cuando la
+ * variante concreta no tiene dato propio -- lo hacia antes, y con el
+ * matching nuevo (scripts/build_prices_bulk.py) eso significaba enseñar el
+ * precio de la Normal como si fuera el de un Parallel/alter sin verificar,
+ * marcado ademas como "precio real" por hasRealPrice(). Normal y Parallel
+ * pueden diferir en un orden de magnitud (ver Cavendish EB01-012 en
+ * AGENTS.md: 0,90€ vs 15,00€) — mejor una estimacion honesta que un precio
+ * real equivocado.
  */
 export function getPrice(card: Card, suffix: string = ''): number {
   const variantKey = `${card.code}${suffix}`;
-  const baseKey    = card.code;
 
   const exactEntry = PRICE_MAP[variantKey];
   if (exactEntry?.trend != null) return exactEntry.trend;
   if (exactEntry?.low   != null) return exactEntry.low;
-
-  const baseEntry = PRICE_MAP[baseKey];
-  if (baseEntry?.trend != null) return baseEntry.trend;
-  if (baseEntry?.low   != null) return baseEntry.low;
 
   const rarity = suffix
     ? card.variants.find(v => v.suffix === suffix)?.rarity ?? card.variants[0]?.rarity ?? 'C'
@@ -94,31 +134,24 @@ export function getPrice(card: Card, suffix: string = ''): number {
 
 /**
  * Precio "desde" (el mas barato disponible en el mercado) para una variante.
+ * Mismo criterio que getPrice(): sin fallback a la variante base.
  */
 export function getLowPrice(card: Card, suffix: string = ''): number {
   const variantKey = `${card.code}${suffix}`;
-  const baseKey    = card.code;
 
   const exactEntry = PRICE_MAP[variantKey];
   if (exactEntry?.low != null) return exactEntry.low;
-
-  const baseEntry = PRICE_MAP[baseKey];
-  if (baseEntry?.low != null) return baseEntry.low;
 
   return getPrice(card, suffix);
 }
 
 /**
  * True si el precio viene de datos reales de Cardmarket (no es una estimacion).
+ * Sin fallback a la variante base — ver getPrice().
  */
 export function hasRealPrice(card: Card, suffix: string = ''): boolean {
-  const variantKey = `${card.code}${suffix}`;
-  const exact = PRICE_MAP[variantKey];
-  const base  = PRICE_MAP[card.code];
-  return (
-    exact?.trend != null || exact?.low != null ||
-    base?.trend  != null || base?.low  != null
-  );
+  const exact = PRICE_MAP[`${card.code}${suffix}`];
+  return exact?.trend != null || exact?.low != null;
 }
 
 /**
@@ -185,11 +218,12 @@ export function gradeMultiplier(grade: number): number {
 
 /**
  * Precio REAL (trend, o low) para una clave exacta — sin el fallback por rareza
- * de getPrice(). Devuelve null si esa carta no tiene precio real cargado. Se usa
- * para calcular variaciones (% cambio): comparar estimaciones no tendría sentido.
+ * de getPrice() ni el fallback a la variante base de getPrice() (ver arriba).
+ * Devuelve null si esa carta no tiene precio real cargado. Se usa para
+ * calcular variaciones (% cambio): comparar estimaciones no tendría sentido.
  */
 export function realTrend(code: string, suffix: string = ''): number | null {
-  const e = PRICE_MAP[`${code}${suffix}`] ?? PRICE_MAP[code];
+  const e = PRICE_MAP[`${code}${suffix}`];
   if (!e) return null;
   return e.trend ?? e.low ?? null;
 }
