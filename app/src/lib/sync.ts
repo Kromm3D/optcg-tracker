@@ -5,13 +5,15 @@
 //     sesión iniciada (lib/auth) y el backend está configurado (config.ts).
 //   * Al iniciar sesión se hace un RECONCILE (pull + merge LWW + escribir en
 //     ambos lados) para fusionar lo local con lo del servidor.
-//   * Tras cualquier cambio local (vía syncBus) se agenda un PUSH con debounce
-//     que refleja el estado local en el servidor (upsert + borrado de extras).
+//   * Tras cualquier cambio local (vía syncBus) se agenda una sync de ese
+//     dominio con debounce.
+//   * Todo pasa por una cola (`enqueue`): dos syncs a la vez decidirían con una
+//     foto vieja del servidor y podrían borrar lo que la otra acaba de subir.
 //
-// Resolución de conflictos = last-write-wins por `updatedAt` (ms). El reconcile
-// hace UNIÓN (no borra) para no perder datos en el primer login; los borrados se
-// propagan después mediante el mirror push. La sincronización en tiempo real
-// entre dispositivos (realtime) queda fuera de v1 — se reconcilia en cada login.
+// Resolución de conflictos = last-write-wins por `updatedAt` (ms). Mazos y
+// wishlists usan la misma sync en los dos casos (lib/syncMerge.ts explica cómo
+// se distinguen los nuevos de los borrados). La sincronización en tiempo real
+// entre dispositivos (realtime) queda fuera de v1.
 
 import { Platform } from 'react-native';
 import { supabase } from './supabase';
@@ -20,17 +22,17 @@ import { onLocalChange, type SyncDomain } from './syncBus';
 import type { CollectionItem, Wishlist } from '../types';
 import {
   getCacheWithTombstones as getCollectionCache,
+  listCollection,
   replaceAllFromSync as replaceCollection,
 } from './collection';
-import {
-  getCachedDecks,
-  replaceAllFromSync as replaceDecks,
-  type Deck,
-} from './decks';
-import { getCachedWishlists, replaceAllFromSync as replaceWishlists } from './wishlists';
+import * as deckStore from './decks';
+import type { Deck } from './decks';
+import * as wishlistStore from './wishlists';
+import { INCOMPLETE_MS, mergeDocs, type SyncDoc } from './syncMerge';
 import {
   applyFromSync as applySettings,
   getCachedSettings,
+  loadSettings,
   type Settings,
 } from './settings';
 
@@ -83,9 +85,10 @@ if (supabase) {
     else setStatus('idle');
   });
 
-  // Cambios locales → push con debounce (solo si hay sesión y no reconciliando).
+  // Cambios locales → push con debounce (solo si hay sesión). Si hay un
+  // reconcile en curso, la cola lo pone detrás: no se descarta.
   onLocalChange((domain) => {
-    if (!userId || reconciling) return;
+    if (!userId) return;
     if (pushTimers[domain]) clearTimeout(pushTimers[domain]);
     pushTimers[domain] = setTimeout(() => {
       pushTimers[domain] = undefined;
@@ -112,39 +115,46 @@ export async function syncNow(): Promise<void> {
   await reconcileAll();
 }
 
-async function reconcileAll(): Promise<void> {
-  if (!supabase || !userId) return;
-  reconciling = true;
-  setStatus('syncing');
-  try {
-    await reconcileCollection();
-    await reconcileSettings();
-    await reconcileWishlists();
-    await reconcileDecks();
-    lastSyncedAt = Date.now();
-    setStatus('idle');
-  } catch (e) {
-    console.warn('[sync] reconcile error:', e);
-    setStatus('error');
-  } finally {
-    reconciling = false;
-  }
+let queue: Promise<void> = Promise.resolve();
+
+/** Ejecuta las syncs de una en una y mantiene el estado para la UI. */
+function enqueue(label: string, job: () => Promise<void>): Promise<void> {
+  queue = queue.then(async () => {
+    if (!supabase || !userId) return;
+    setStatus('syncing');
+    try {
+      await job();
+      lastSyncedAt = Date.now();
+      setStatus('idle');
+    } catch (e) {
+      console.warn(`[sync] ${label} error:`, e);
+      setStatus('error');
+    }
+  });
+  return queue;
 }
 
-async function pushDomain(domain: SyncDomain): Promise<void> {
-  if (!supabase || !userId) return;
-  setStatus('syncing');
-  try {
+function reconcileAll(): Promise<void> {
+  reconciling = true;
+  return enqueue('reconcile', async () => {
+    // Sin esperar al disco, un reconcile al arrancar tomaría lo local por vacío.
+    await Promise.all([listCollection(), loadSettings()]);
+    await reconcileCollection();
+    await reconcileSettings();
+    await syncWishlists();
+    await syncDecks();
+  }).finally(() => {
+    reconciling = false;
+  });
+}
+
+function pushDomain(domain: SyncDomain): Promise<void> {
+  return enqueue(`push ${domain}`, async () => {
     if (domain === 'collection') await pushCollection();
     else if (domain === 'settings') await pushSettings();
-    else if (domain === 'wishlists') await pushWishlists();
-    else if (domain === 'decks') await pushDecks();
-    lastSyncedAt = Date.now();
-    setStatus('idle');
-  } catch (e) {
-    console.warn(`[sync] push ${domain} error:`, e);
-    setStatus('error');
-  }
+    else if (domain === 'wishlists') await syncWishlists();
+    else if (domain === 'decks') await syncDecks();
+  });
 }
 
 // ─── Collection (LWW bidireccional por item) ────────────────────────────────
@@ -279,154 +289,178 @@ async function pushSettings(): Promise<void> {
   if (error) throw error;
 }
 
-// ─── Wishlists (LWW por wishlist; cards reemplazados en bloque) ──────────────
+// ─── Mazos y wishlists (LWW por documento; cards reemplazadas en bloque) ─────
 
-async function reconcileWishlists(): Promise<void> {
-  const sb = supabase!;
-  const [wlRes, cardRes] = await Promise.all([
-    sb.from('wishlists').select('id, name, created_at, updated_at').eq('user_id', userId),
-    sb.from('wishlist_cards').select('wishlist_id, code, suffix, needed, added_at'),
-  ]);
-  if (wlRes.error) throw wlRes.error;
-  if (cardRes.error) throw cardRes.error;
+/** Máximo de filas por respuesta (`max_rows` en supabase/config.toml). */
+const PAGE = 1000;
+/** Ids por filtro `in(...)`, para no pasarse de largo en la URL. */
+const ID_CHUNK = 100;
 
-  const serverCardsByWl = new Map<string, Wishlist['cards']>();
-  for (const c of cardRes.data ?? []) {
-    const m = serverCardsByWl.get(c.wishlist_id) ?? {};
-    m[`${c.code}${c.suffix}`] = { code: c.code, suffix: c.suffix, needed: c.needed, addedAt: toMs(c.added_at) };
-    serverCardsByWl.set(c.wishlist_id, m);
-  }
+type Row = Record<string, any>;
 
-  const merged: Record<string, Wishlist> = {};
-  for (const wl of getCachedWishlists()) merged[wl.id] = wl;
-
-  for (const row of wlRes.data ?? []) {
-    const serverMs = toMs(row.updated_at);
-    const localWl = merged[row.id];
-    if (!localWl || serverMs > (localWl.updatedAt ?? 0)) {
-      merged[row.id] = {
-        id: row.id,
-        name: row.name,
-        cards: serverCardsByWl.get(row.id) ?? {},
-        createdAt: toMs(row.created_at),
-        updatedAt: serverMs,
-      };
-    }
-  }
-
-  await replaceWishlists(Object.values(merged));
-  await pushWishlistRows(Object.values(merged), wlRes.data?.map((r) => r.id) ?? []);
-}
-
-async function pushWishlists(): Promise<void> {
-  const sb = supabase!;
-  const { data } = await sb.from('wishlists').select('id').eq('user_id', userId);
-  await pushWishlistRows(getCachedWishlists(), (data ?? []).map((r) => r.id));
-}
-
-async function pushWishlistRows(local: Wishlist[], serverIds: string[]): Promise<void> {
-  const sb = supabase!;
-  const localIds = new Set(local.map((w) => w.id));
-
-  // Borrar wishlists del servidor que ya no existen en local (cascada borra cards).
-  const stale = serverIds.filter((id) => !localIds.has(id));
-  if (stale.length) await sb.from('wishlists').delete().in('id', stale);
-
-  for (const wl of local) {
-    const { error } = await sb.from('wishlists').upsert(
-      { id: wl.id, user_id: userId, name: wl.name, created_at: toIso(wl.createdAt), updated_at: toIso(wl.updatedAt) },
-      { onConflict: 'id' },
-    );
+/** Lee todas las páginas. Una respuesta cortada haría pasar por borrado (o por
+ *  vacío) algo que sigue en el servidor. */
+async function fetchAll(
+  page: (from: number, to: number) => PromiseLike<{ data: Row[] | null; error: unknown }>,
+): Promise<Row[]> {
+  const out: Row[] = [];
+  for (;;) {
+    const { data, error } = await page(out.length, out.length + PAGE - 1);
     if (error) throw error;
-    // Reemplazar cards en bloque (dataset pequeño).
-    await sb.from('wishlist_cards').delete().eq('wishlist_id', wl.id);
-    const cards = Object.values(wl.cards);
-    if (cards.length) {
-      const { error: cErr } = await sb.from('wishlist_cards').insert(
-        cards.map((c) => ({
-          wishlist_id: wl.id,
-          code: c.code,
-          suffix: c.suffix,
-          needed: c.needed,
-          added_at: toIso(c.addedAt),
-        })),
-      );
-      if (cErr) throw cErr;
+    if (!data?.length) return out;
+    out.push(...data);
+    if (data.length < PAGE) return out;
+  }
+}
+
+interface DocTable<T extends SyncDoc> {
+  /** Tabla de documentos y sus columnas. */
+  table: string;
+  columns: string;
+  /** Tabla de cartas, su clave foránea y sus columnas. */
+  cardTable: string;
+  fk: string;
+  cardColumns: string;
+  cardOrder: string[];
+  fromRow: (row: Row, cards: Row[]) => T;
+  /** Fila sin `updated_at`, que se escribe al final. */
+  toRow: (doc: T) => Row;
+  toCardRows: (doc: T) => Row[];
+  store: {
+    loadForSync: () => Promise<T[]>;
+    replaceAllFromSync: (docs: T[]) => Promise<void>;
+    markSynced: (ids: Map<string, number>, user: string) => Promise<void>;
+  };
+}
+
+async function fetchDocs<T extends SyncDoc>(cfg: DocTable<T>, uid: string): Promise<T[]> {
+  const sb = supabase!;
+  const rows = await fetchAll((from, to) =>
+    sb.from(cfg.table).select(cfg.columns).eq('user_id', uid).order('id').range(from, to),
+  );
+  // Se piden solo las cartas de documentos propios: la RLS también deja leer las
+  // de amigos, que contarían para el límite de filas.
+  const cardsByDoc = new Map<string, Row[]>();
+  for (let i = 0; i < rows.length; i += ID_CHUNK) {
+    const ids = rows.slice(i, i + ID_CHUNK).map((r) => r.id);
+    const cards = await fetchAll((from, to) => {
+      let q = sb.from(cfg.cardTable).select(cfg.cardColumns).in(cfg.fk, ids);
+      for (const col of cfg.cardOrder) q = q.order(col);
+      return q.range(from, to);
+    });
+    for (const c of cards) {
+      const list = cardsByDoc.get(c[cfg.fk]);
+      if (list) list.push(c);
+      else cardsByDoc.set(c[cfg.fk], [c]);
     }
   }
+  return rows.map((r) => cfg.fromRow(r, cardsByDoc.get(r.id) ?? []));
 }
 
-// ─── Decks (LWW por deck; cards reemplazados en bloque) ──────────────────────
-
-async function reconcileDecks(): Promise<void> {
+/** Sube un documento. `updated_at` se escribe lo último: si se corta a medias,
+ *  la fila sigue pareciendo antigua y se reintenta, y ningún otro dispositivo
+ *  adopta un mazo sin cartas creyendo que es la versión nueva. */
+async function pushDoc<T extends SyncDoc>(cfg: DocTable<T>, doc: T, isNew: boolean, uid: string): Promise<void> {
   const sb = supabase!;
-  const [deckRes, cardRes] = await Promise.all([
-    sb.from('decks').select('id, name, leader_id, created_at, updated_at').eq('user_id', userId),
-    sb.from('deck_cards').select('deck_id, code, qty'),
-  ]);
-  if (deckRes.error) throw deckRes.error;
-  if (cardRes.error) throw cardRes.error;
-
-  const serverCardsByDeck = new Map<string, Deck['cards']>();
-  for (const c of cardRes.data ?? []) {
-    const arr = serverCardsByDeck.get(c.deck_id) ?? [];
-    arr.push({ code: c.code, qty: c.qty });
-    serverCardsByDeck.set(c.deck_id, arr);
-  }
-
-  const merged: Record<string, Deck> = {};
-  for (const d of getCachedDecks()) merged[d.id] = d;
-
-  for (const row of deckRes.data ?? []) {
-    const serverMs = toMs(row.updated_at);
-    const localD = merged[row.id];
-    if (!localD || serverMs > (localD.updatedAt ?? 0)) {
-      merged[row.id] = {
-        id: row.id,
-        name: row.name,
-        leaderId: row.leader_id ?? undefined,
-        cards: serverCardsByDeck.get(row.id) ?? [],
-        createdAt: toMs(row.created_at),
-        updatedAt: serverMs,
-      };
-    }
-  }
-
-  await replaceDecks(Object.values(merged));
-  await pushDeckRows(Object.values(merged), deckRes.data?.map((r) => r.id) ?? []);
-}
-
-async function pushDecks(): Promise<void> {
-  const sb = supabase!;
-  const { data } = await sb.from('decks').select('id').eq('user_id', userId);
-  await pushDeckRows(getCachedDecks(), (data ?? []).map((r) => r.id));
-}
-
-async function pushDeckRows(local: Deck[], serverIds: string[]): Promise<void> {
-  const sb = supabase!;
-  const localIds = new Set(local.map((d) => d.id));
-  const stale = serverIds.filter((id) => !localIds.has(id));
-  if (stale.length) await sb.from('decks').delete().in('id', stale);
-
-  for (const d of local) {
-    const { error } = await sb.from('decks').upsert(
-      {
-        id: d.id,
-        user_id: userId,
-        name: d.name,
-        leader_id: d.leaderId ?? null,
-        created_at: toIso(d.createdAt),
-        updated_at: toIso(d.updatedAt),
-      },
-      { onConflict: 'id' },
-    );
+  if (isNew) {
+    const { error } = await sb
+      .from(cfg.table)
+      .insert({ ...cfg.toRow(doc), user_id: uid, updated_at: toIso(INCOMPLETE_MS) });
     if (error) throw error;
-    await sb.from('deck_cards').delete().eq('deck_id', d.id);
-    if (d.cards.length) {
-      const { error: cErr } = await sb
-        .from('deck_cards')
-        .insert(d.cards.map((c) => ({ deck_id: d.id, code: c.code, qty: c.qty })));
-      if (cErr) throw cErr;
+  }
+  const { error: delErr } = await sb.from(cfg.cardTable).delete().eq(cfg.fk, doc.id);
+  if (delErr) throw delErr;
+  const cards = cfg.toCardRows(doc);
+  if (cards.length) {
+    const { error } = await sb.from(cfg.cardTable).insert(cards);
+    if (error) throw error;
+  }
+  const { error } = await sb
+    .from(cfg.table)
+    .update({ ...cfg.toRow(doc), updated_at: toIso(doc.updatedAt) })
+    .eq('id', doc.id);
+  if (error) throw error;
+}
+
+async function syncDocs<T extends SyncDoc>(cfg: DocTable<T>): Promise<void> {
+  const sb = supabase!;
+  const uid = userId!;
+  const server = await fetchDocs(cfg, uid);
+
+  // Con la sesión caída, la RLS devuelve listas vacías sin dar error, y eso se
+  // leería como "todo borrado en otro dispositivo".
+  const { data } = await sb.auth.getSession();
+  if (data.session?.user.id !== uid || userId !== uid) throw new Error('session changed during sync');
+
+  const local = await cfg.store.loadForSync();
+  const { next, push, remove } = mergeDocs(local, server, uid);
+  await cfg.store.replaceAllFromSync(next);
+
+  if (remove.length) {
+    const { error } = await sb.from(cfg.table).delete().in('id', remove);
+    if (error) throw error;
+  }
+  const onServer = new Set(server.map((d) => d.id));
+  const done = new Map<string, number>();
+  try {
+    for (const doc of push) {
+      await pushDoc(cfg, doc, !onServer.has(doc.id), uid);
+      done.set(doc.id, doc.updatedAt ?? 0);
     }
+  } finally {
+    if (done.size) await cfg.store.markSynced(done, uid);
   }
 }
+
+const syncWishlists = () =>
+  syncDocs<Wishlist>({
+    table: 'wishlists',
+    columns: 'id, name, created_at, updated_at',
+    cardTable: 'wishlist_cards',
+    fk: 'wishlist_id',
+    cardColumns: 'wishlist_id, code, suffix, needed, added_at',
+    cardOrder: ['wishlist_id', 'code', 'suffix'],
+    fromRow: (r, cards) => ({
+      id: r.id,
+      name: r.name,
+      cards: Object.fromEntries(
+        cards.map((c) => [
+          `${c.code}${c.suffix}`,
+          { code: c.code, suffix: c.suffix, needed: c.needed, addedAt: toMs(c.added_at) },
+        ]),
+      ),
+      createdAt: toMs(r.created_at),
+      updatedAt: toMs(r.updated_at),
+    }),
+    toRow: (wl) => ({ id: wl.id, name: wl.name, created_at: toIso(wl.createdAt) }),
+    toCardRows: (wl) =>
+      Object.values(wl.cards).map((c) => ({
+        wishlist_id: wl.id,
+        code: c.code,
+        suffix: c.suffix,
+        needed: c.needed,
+        added_at: toIso(c.addedAt),
+      })),
+    store: wishlistStore,
+  });
+
+const syncDecks = () =>
+  syncDocs<Deck>({
+    table: 'decks',
+    columns: 'id, name, leader_id, created_at, updated_at',
+    cardTable: 'deck_cards',
+    fk: 'deck_id',
+    cardColumns: 'deck_id, code, qty',
+    cardOrder: ['deck_id', 'code'],
+    fromRow: (r, cards) => ({
+      id: r.id,
+      name: r.name,
+      leaderId: r.leader_id ?? undefined,
+      cards: cards.map((c) => ({ code: c.code, qty: c.qty })),
+      createdAt: toMs(r.created_at),
+      updatedAt: toMs(r.updated_at),
+    }),
+    toRow: (d) => ({ id: d.id, name: d.name, leader_id: d.leaderId ?? null, created_at: toIso(d.createdAt) }),
+    toCardRows: (d) => d.cards.map((c) => ({ deck_id: d.id, code: c.code, qty: c.qty })),
+    store: deckStore,
+  });
