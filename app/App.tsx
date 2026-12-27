@@ -53,7 +53,8 @@ import { Icon }             from './src/components/Icon';
 import { ToastProvider }    from './src/components/Toast';
 import { colors, fonts, pressedStyle, HIT_SLOP, themeMode } from './src/theme';
 import { useT }             from './src/lib/i18n';
-import { checkForUpdate, getPendingUpdate, subscribe as subRemoteIndex } from './src/lib/remoteIndex';
+import { checkForUpdate, getPendingUpdate, restoreAcceptedIndex, subscribe as subRemoteIndex } from './src/lib/remoteIndex';
+import { liveScreen } from './src/lib/liveScreen';
 import { checkForPriceUpdate } from './src/lib/remotePrices';
 import { initPriceHistory } from './src/lib/priceHistory';
 import { MAX_CONTENT_WIDTH } from './src/lib/layout';
@@ -111,8 +112,9 @@ type TabBarProps = {
 // la barra de búsqueda (Browse/Binder), ver BrowseScreen/BinderScreen.
 function TabBar({ activeTab, onNavigate }: TabBarProps) {
   const t = useT();
-  const [hasUpdate, setHasUpdate] = useState(!!getPendingUpdate());
-  useEffect(() => subRemoteIndex(() => setHasUpdate(!!getPendingUpdate())), []);
+  const [update, setUpdate] = useState(getPendingUpdate());
+  useEffect(() => subRemoteIndex(() => setUpdate(getPendingUpdate())), []);
+  const dotLabel = update?.newSets.length ? 'setUpdate.badgeA11y' : 'setUpdate.badgeDataA11y';
 
   return (
     <View style={s.tabBarWrap}>
@@ -122,7 +124,7 @@ function TabBar({ activeTab, onNavigate }: TabBarProps) {
           const meta = TAB_META[name];
           // El tile "Sets" vive dentro de Home — el punto avisa aunque el
           // usuario esté en otra tab, sin duplicar el aviso completo del banner.
-          const showDot = name === 'Home' && hasUpdate;
+          const showDot = name === 'Home' && !!update;
           return (
             <Pressable
               key={name}
@@ -130,7 +132,7 @@ function TabBar({ activeTab, onNavigate }: TabBarProps) {
               accessibilityRole="tab"
               accessibilityState={{ selected: focused }}
               accessibilityLabel={
-                showDot ? `${t(meta.labelKey)}, ${t('setUpdate.badgeA11y')}` : t(meta.labelKey)
+                showDot ? `${t(meta.labelKey)}, ${t(dotLabel)}` : t(meta.labelKey)
               }
               style={({ pressed }) => [s.tabBtn, pressed && pressedStyle]}
             >
@@ -222,11 +224,11 @@ function TabsScreen() {
         headerShadowVisible: false,
       }}
     >
-      <Tabs.Screen name="Home"   component={HomeScreen}   options={{ headerShown: false }} />
-      <Tabs.Screen name="Browse" component={BrowseScreen} options={{ header: BROWSE_HEADER }} />
-      <Tabs.Screen name="Binder" component={BinderScreen} options={{ header: BINDER_HEADER }} />
-      <Tabs.Screen name="Decks"  component={DecksScreen}  options={{ header: DECKS_HEADER }} />
-      <Tabs.Screen name="Profile" component={ProfileScreen} options={{ headerShown: false }} />
+      <Tabs.Screen name="Home"   component={liveScreen(HomeScreen)}   options={{ headerShown: false }} />
+      <Tabs.Screen name="Browse" component={liveScreen(BrowseScreen)} options={{ header: BROWSE_HEADER }} />
+      <Tabs.Screen name="Binder" component={liveScreen(BinderScreen)} options={{ header: BINDER_HEADER }} />
+      <Tabs.Screen name="Decks"  component={liveScreen(DecksScreen)}  options={{ header: DECKS_HEADER }} />
+      <Tabs.Screen name="Profile" component={liveScreen(ProfileScreen)} options={{ headerShown: false }} />
     </Tabs.Navigator>
   );
 }
@@ -314,10 +316,14 @@ export default function App() {
 
   useEffect(() => {
     if (fontsLoaded) {
-      void initImageStore().then(() => setStoreReady(true));
-      checkForUpdate();
+      // El índice aceptado se activa antes de pintar; la red se mira después.
+      const restored = restoreAcceptedIndex();
+      void Promise.all([initImageStore(), restored]).then(() => setStoreReady(true));
+      void restored.then(() => {
+        void checkForUpdate();
+        void initPriceHistory();
+      });
       void checkForPriceUpdate();
-      void initPriceHistory();
     }
   }, [fontsLoaded]);
 
@@ -373,22 +379,22 @@ export default function App() {
           }}
         >
           <Stack.Screen name="Tabs"       component={TabsScreen}       options={{ headerShown: false }} />
-          <Stack.Screen name="Detail"     component={DetailScreen}     options={{ headerShown: false, presentation: 'modal' }} />
-          <Stack.Screen name="Sets"       component={SetsScreen}       options={{ title: 'Sets' }} />
-          <Stack.Screen name="SetDetail"  component={SetDetailScreen}  options={{ headerShown: false }} />
-          <Stack.Screen name="DeckDetail" component={DeckDetailScreen} options={{ headerShown: false }} />
-          <Stack.Screen name="Mulligan"   component={MulliganScreen}   options={{ headerShown: false }} />
-          <Stack.Screen name="Scan"           component={ScanScreen}           options={{ headerShown: false, presentation: 'modal' }} />
-          <Stack.Screen name="Settings"       component={SettingsScreen}       options={{ headerShown: false }} />
-          <Stack.Screen name="WishlistDetail" component={WishlistDetailScreen} options={{ headerShown: false }} />
-          <Stack.Screen name="Account"        component={AccountScreen}        options={{ headerShown: false }} />
-          <Stack.Screen name="Premium"        component={PremiumScreen}        options={{ headerShown: false }} />
-          <Stack.Screen name="Stats"          component={StatsScreen}          options={{ headerShown: false }} />
-          <Stack.Screen name="Friends"        component={FriendsScreen}        options={{ headerShown: false }} />
-          <Stack.Screen name="Matches"        component={MatchesScreen}        options={{ headerShown: false }} />
-          <Stack.Screen name="FriendProfile"  component={FriendProfileScreen}  options={{ headerShown: false }} />
-          <Stack.Screen name="PublicBinder"   component={PublicBinderScreen}   options={{ headerShown: false }} />
-          <Stack.Screen name="PublicWishlist" component={PublicWishlistScreen} options={{ headerShown: false }} />
+          <Stack.Screen name="Detail"     component={liveScreen(DetailScreen)}     options={{ headerShown: false, presentation: 'modal' }} />
+          <Stack.Screen name="Sets"       component={liveScreen(SetsScreen)}       options={{ title: 'Sets' }} />
+          <Stack.Screen name="SetDetail"  component={liveScreen(SetDetailScreen)}  options={{ headerShown: false }} />
+          <Stack.Screen name="DeckDetail" component={liveScreen(DeckDetailScreen)} options={{ headerShown: false }} />
+          <Stack.Screen name="Mulligan"   component={liveScreen(MulliganScreen)}   options={{ headerShown: false }} />
+          <Stack.Screen name="Scan"           component={liveScreen(ScanScreen)}           options={{ headerShown: false, presentation: 'modal' }} />
+          <Stack.Screen name="Settings"       component={liveScreen(SettingsScreen)}       options={{ headerShown: false }} />
+          <Stack.Screen name="WishlistDetail" component={liveScreen(WishlistDetailScreen)} options={{ headerShown: false }} />
+          <Stack.Screen name="Account"        component={liveScreen(AccountScreen)}        options={{ headerShown: false }} />
+          <Stack.Screen name="Premium"        component={liveScreen(PremiumScreen)}        options={{ headerShown: false }} />
+          <Stack.Screen name="Stats"          component={liveScreen(StatsScreen)}          options={{ headerShown: false }} />
+          <Stack.Screen name="Friends"        component={liveScreen(FriendsScreen)}        options={{ headerShown: false }} />
+          <Stack.Screen name="Matches"        component={liveScreen(MatchesScreen)}        options={{ headerShown: false }} />
+          <Stack.Screen name="FriendProfile"  component={liveScreen(FriendProfileScreen)}  options={{ headerShown: false }} />
+          <Stack.Screen name="PublicBinder"   component={liveScreen(PublicBinderScreen)}   options={{ headerShown: false }} />
+          <Stack.Screen name="PublicWishlist" component={liveScreen(PublicWishlistScreen)} options={{ headerShown: false }} />
         </Stack.Navigator>
 
         {showTabBar && (

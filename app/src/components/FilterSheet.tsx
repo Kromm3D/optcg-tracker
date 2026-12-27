@@ -32,10 +32,14 @@ type Props = {
   onClose: () => void;
 };
 
-// Cachea las opciones derivadas (no cambian en runtime).
+// Cachea las opciones derivadas; sólo cambian si llega un índice remoto.
 let cachedOpts: FilterOptions | null = null;
+let cachedFrom: typeof CARD_LIST | null = null;
 function getOpts(): FilterOptions {
-  if (!cachedOpts) cachedOpts = deriveOptions(CARD_LIST);
+  if (!cachedOpts || cachedFrom !== CARD_LIST) {
+    cachedOpts = deriveOptions(CARD_LIST);
+    cachedFrom = CARD_LIST;
+  }
   return cachedOpts;
 }
 

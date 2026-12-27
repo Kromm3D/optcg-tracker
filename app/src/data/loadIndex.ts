@@ -73,6 +73,16 @@ export let PHASHES: Record<string, string> = (rawHashes as HashPayload).hashes;
  *  comprobar si hay algo más nuevo en el CDN. */
 export const BUNDLED_META: IndexMetaPayload = rawMeta as IndexMetaPayload;
 
+const listeners = new Set<() => void>();
+
+/** Avisa cuando cambia el índice activo (ver lib/liveScreen.tsx). */
+export function subscribeIndex(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+export const getIndexVersion = (): number => INDEX_META.version;
+
 /**
  * Aplica un índice (y opcionalmente sus hashes) descargado del CDN, reemplazando
  * CARDS/CARD_LIST/INDEX_META/SET_META in situ. Los imports existentes ven el
@@ -92,4 +102,5 @@ export function applyIndexPayload(payload: IndexPayload, hashes?: HashPayload): 
   if (hashes) {
     PHASHES = hashes.hashes;
   }
+  listeners.forEach((l) => l());
 }

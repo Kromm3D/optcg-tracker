@@ -52,6 +52,7 @@ export const en = {
   'setUpdate.bannerData': 'Card data updated — tap to apply',
   'setUpdate.dismiss': 'Dismiss',
   'setUpdate.badgeA11y': 'New set available',
+  'setUpdate.badgeDataA11y': 'Card data update available',
 
   // Binder
   'binder.title': 'My Binder',

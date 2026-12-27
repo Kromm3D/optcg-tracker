@@ -102,9 +102,12 @@ export type RarityBucket = {
 };
 
 let entriesBySet: Map<string, SetEntry[]> | null = null;
+/** Lista de la que salió la caché: un índice remoto la sustituye entera. */
+let entriesFrom: Card[] | null = null;
 
 function getEntriesBySet(): Map<string, SetEntry[]> {
-  if (entriesBySet) return entriesBySet;
+  if (entriesBySet && entriesFrom === CARD_LIST) return entriesBySet;
+  entriesFrom = CARD_LIST;
   // Agrupa (carta, variante) por set, manteniendo el orden de aparicion de
   // las cartas dentro de cada set.
   const bySet = new Map<string, Map<string, SetEntry>>();

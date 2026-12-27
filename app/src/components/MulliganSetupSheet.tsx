@@ -56,7 +56,6 @@ type Props = {
   onOpponentLeader: (code: string | null) => void;
 };
 
-const LEADERS = CARD_LIST.filter((c) => c.type === 'Leader');
 const MAX_LEADER_RESULTS = 20;
 const KEY_COLUMNS = 4;
 
@@ -84,7 +83,9 @@ export function MulliganSetupSheet({
   const [tick, setTick] = useState(0);
 
   const leaders = useMemo(
-    () => (query.trim() ? fuzzyFilter(LEADERS, query).slice(0, MAX_LEADER_RESULTS) : []),
+    () => (query.trim()
+      ? fuzzyFilter(CARD_LIST.filter((c) => c.type === 'Leader'), query).slice(0, MAX_LEADER_RESULTS)
+      : []),
     [query],
   );
 

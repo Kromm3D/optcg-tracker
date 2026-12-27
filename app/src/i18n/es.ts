@@ -53,6 +53,7 @@ export const es: Record<TKey, string> = {
   'setUpdate.bannerData': 'Datos de cartas actualizados — toca para aplicar',
   'setUpdate.dismiss': 'Descartar',
   'setUpdate.badgeA11y': 'Set nuevo disponible',
+  'setUpdate.badgeDataA11y': 'Actualización de datos disponible',
 
   // Binder
   'binder.title': 'Mi Binder',
