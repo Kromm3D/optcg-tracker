@@ -11,7 +11,7 @@
 // no necesita ningún entitlement, igual que el binder público.
 
 import { supabase } from './supabase';
-import { PUBLIC_WEB_BASE } from '../config';
+import { escapeLike, publicUserUrl } from './publicLinks';
 import type { FriendProfile, Wishlist } from '../types';
 
 export interface PublicWishlist {
@@ -23,7 +23,7 @@ const toMs = (iso: string | null | undefined): number => (iso ? Date.parse(iso) 
 
 /** URL canónica de la wishlist pública de un usuario. */
 export function publicWishlistUrl(username: string): string {
-  return `${PUBLIC_WEB_BASE}/u/${encodeURIComponent(username)}/wishlist`;
+  return `${publicUserUrl(username)}/wishlist`;
 }
 
 export async function fetchPublicWishlist(username: string): Promise<PublicWishlist | null> {
@@ -32,8 +32,7 @@ export async function fetchPublicWishlist(username: string): Promise<PublicWishl
   const { data: profile, error } = await supabase
     .from('profiles')
     .select('id, username, display_name, avatar_url')
-    // `_` y `%` son comodines en ilike y `_` es normal en un nombre.
-    .ilike('username', username.replace(/[\\%_]/g, '\\$&'))
+    .ilike('username', escapeLike(username))
     .maybeSingle();
   if (error || !profile) return null;
 

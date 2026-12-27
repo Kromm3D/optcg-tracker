@@ -131,6 +131,15 @@ export const OPTCG_COLORS: Record<string, { name: string; color: string; tone: s
 
 export const COLOR_KEYS = Object.keys(OPTCG_COLORS);
 
+/** Relleno del panel de arte de un set sin portada: mismo código → mismo color.
+ *  En claro va el color de la carta muy rebajado, porque el texto es oscuro. */
+export function setArtFallback(setCode: string): { fill: string; fillOpacity: number } {
+  let hash = 0;
+  for (let i = 0; i < setCode.length; i++) hash = (hash * 31 + setCode.charCodeAt(i)) >>> 0;
+  const { color, tone } = OPTCG_COLORS[COLOR_KEYS[hash % COLOR_KEYS.length]];
+  return themeMode === 'light' ? { fill: color, fillOpacity: 0.22 } : { fill: tone, fillOpacity: 1 };
+}
+
 /** Devuelve el color visual de un OPTCG_COLOR; fallback al accent. */
 export function colorOf(key: string | undefined): string {
   if (!key) return colors.accent;

@@ -12,9 +12,8 @@
 // iguales a propósito — distinguirlos convertiría el enlace en un oráculo para
 // averiguar qué nombres de usuario están registrados.
 
-import { Platform } from 'react-native';
 import { supabase } from './supabase';
-import { PUBLIC_WEB_BASE } from '../config';
+import { escapeLike, publicUserUrl } from './publicLinks';
 import { fetchAll, type Row } from './fetchAll';
 import type { CollectionItem, FriendProfile } from '../types';
 
@@ -23,13 +22,8 @@ export interface PublicBinder {
   collection: CollectionItem[];
 }
 
-/** URL canónica del binder público de un usuario. El dominio vive en
- *  config.ts, junto al resto de configuración de despliegue. */
-export function publicBinderUrl(username: string): string {
-  // En web el dominio es el de la propia página (el placeholder de config no sirve).
-  const base = Platform.OS === 'web' && typeof window !== 'undefined' ? window.location.origin : PUBLIC_WEB_BASE;
-  return `${base}/u/${encodeURIComponent(username)}`;
-}
+/** URL canónica del binder público de un usuario. */
+export const publicBinderUrl = publicUserUrl;
 
 export async function fetchPublicBinder(username: string): Promise<PublicBinder | null> {
   if (!supabase) return null;
@@ -37,7 +31,7 @@ export async function fetchPublicBinder(username: string): Promise<PublicBinder 
   const { data: profile, error } = await supabase
     .from('profiles')
     .select('id, username, display_name, avatar_url')
-    .ilike('username', username)
+    .ilike('username', escapeLike(username))
     .maybeSingle();
   if (error || !profile) return null;
 

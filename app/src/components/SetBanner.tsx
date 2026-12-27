@@ -15,7 +15,7 @@ import { ProgressRing } from './ProgressRing';
 import { EV_BADGE_LABELS } from './SetBadge';
 import { Icon } from './Icon';
 import { hasBoxArt, boxArtUrl } from '../lib/setBoxArt';
-import { COLOR_KEYS, OPTCG_COLORS, colors, fonts, pressedStyle, HIT_SLOP, onScrim } from '../theme';
+import { setArtFallback, colors, fonts, pressedStyle, HIT_SLOP, onScrim } from '../theme';
 import { useT } from '../lib/i18n';
 import type { RarityBucket } from '../lib/setsStats';
 
@@ -48,19 +48,9 @@ const ART_MAX_W = 480;
 /** Márgenes horizontales de la cápsula (marginHorizontal 14 · 2). */
 const CAPSULE_MARGIN = 28;
 
-/** Degradado temático estable por set (mismo código → mismo color siempre),
- *  usando los tonos de OPTCG_COLORS ya documentados en DESIGN.md. */
-function fallbackToneFor(setCode: string): string {
-  let hash = 0;
-  for (let i = 0; i < setCode.length; i++) hash = (hash * 31 + setCode.charCodeAt(i)) >>> 0;
-  const key = COLOR_KEYS[hash % COLOR_KEYS.length];
-  return OPTCG_COLORS[key]?.tone ?? colors.surface2;
-}
-
 export function SetBanner({ setCode, title, date, owned, total, pct, onBack, rarities }: Props) {
   const t = useT();
   const hasArt = hasBoxArt(setCode);
-  const fallbackTone = hasArt ? undefined : fallbackToneFor(setCode);
   const showRarities = !!rarities?.length;
   const bannerH = showRarities ? BANNER_H_WITH_RARITIES : BANNER_H;
 
@@ -116,7 +106,7 @@ export function SetBanner({ setCode, title, date, owned, total, pct, onBack, rar
               mask="url(#setArtMask)"
             />
           ) : (
-            <Rect x={artX} y={0} width={artW} height={bannerH} fill={fallbackTone} mask="url(#setArtMask)" />
+            <Rect x={artX} y={0} width={artW} height={bannerH} {...setArtFallback(setCode)} mask="url(#setArtMask)" />
           )}
 
           {/* Velo encima del arte: protege la legibilidad del texto. */}

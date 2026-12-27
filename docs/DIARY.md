@@ -6,6 +6,19 @@
 >
 > **Entradas nuevas:** justo debajo de esta cabecera, la más reciente primero.
 
+### 2026-12-27 — Arreglos de la revisión final de la rama integrada
+
+- **Deltas falsos de precio.** Las variantes sin precio previo heredaban el de la carta base, y al
+  pasar de Cardmarket a CardTrader se comparaban mercados distintos. Ahora cada variante solo se
+  compara consigo misma y `priceHistory` guarda la fuente: si cambia, o falta en datos antiguos, se
+  descartan una vez la referencia previa y las series. La clave sigue siendo `v2`.
+- Enlace de wishlist en web con el dominio de la página, y `ilike` del binder público sin comodines:
+  los dos helpers viven en `lib/publicLinks.ts`.
+- Sets sin portada en tema claro: relleno suave (`setArtFallback` en `theme.ts`).
+- Binder a 360-390 px: recuento en su línea y botones que saltan de línea.
+- Verificado: typecheck y navegador (390 y 360 px, con el botón de escaneo forzado). Sin verificar
+  en móvil.
+
 ### 2026-12-27 — Limpieza del commit WIP al pasar a la nube
 
 - El traspaso desde el escritorio metió en un commit todo lo que no tenía seguimiento, incluidas
