@@ -86,7 +86,7 @@ export interface IndexMetaPayload {
   schema_version: number;
   version: number;
   card_count: number;
-  /** Código del set más reciente (release_order 0), o null si no hay set_meta. */
+  /** Booster principal (OPnn) más reciente publicado (ver compute_newest_set), o null. */
   newest_set: string | null;
 }
 
