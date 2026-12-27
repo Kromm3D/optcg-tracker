@@ -145,6 +145,9 @@ jobs:
             app/src/data/index.json
             app/src/data/meta.json
             app/src/data/hashes.json
+            data/boxArt.json
+            app/src/data/boxArt.json
+            images/boxart
 
   prices:
     name: Prices (CardTrader)
