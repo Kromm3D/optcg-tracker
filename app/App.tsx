@@ -234,18 +234,49 @@ function TabsScreen() {
 const navigationRef = createNavigationContainerRef<RootStackParamList>();
 
 /**
- * Deep links / rutas web. Sólo se mapea lo que tiene sentido abrir desde fuera:
- * un binder público compartido y una ficha de carta. El resto de la app no
- * lleva path a propósito — exponer URLs internas obliga a mantenerlas estables
- * para siempre.
+ * Deep links / rutas web. Hacia fuera sólo importan el binder y la wishlist
+ * públicos y la ficha de carta.
+ *
+ * En web, además, el resto de pantallas necesitan estar aquí: React Navigation
+ * escribe una URL en el historial para cualquier pantalla (con o sin path
+ * declarado) y, al volver con atrás/adelante o recargar, tiene que poder
+ * leerla. Si no puede, hace un reset con estado `undefined` y revienta. Los
+ * paths repiten los que ya generaba solo (nombre de la ruta); no son enlaces
+ * públicos ni hay que mantenerlos estables.
  */
+const WEB_INTERNAL_SCREENS: Record<
+  Exclude<keyof RootStackParamList, 'Tabs' | 'Detail' | 'PublicBinder' | 'PublicWishlist'>,
+  string
+> & { Tabs: { path: string; screens: Record<keyof TabParamList, string> } } = {
+  Tabs: {
+    path: 'Tabs',
+    screens: { Home: 'Home', Browse: 'Browse', Binder: 'Binder', Decks: 'Decks', Profile: 'Profile' },
+  },
+  Sets: 'Sets',
+  SetDetail: 'SetDetail',
+  DeckDetail: 'DeckDetail',
+  Mulligan: 'Mulligan',
+  Scan: 'Scan',
+  Settings: 'Settings',
+  WishlistDetail: 'WishlistDetail',
+  Account: 'Account',
+  Premium: 'Premium',
+  Stats: 'Stats',
+  Friends: 'Friends',
+  Matches: 'Matches',
+  FriendProfile: 'FriendProfile',
+};
+
 const LINKING = {
   prefixes: ['horohoro://', PUBLIC_WEB_BASE],
   config: {
+    // Al abrir una URL interna, las pestañas quedan debajo para poder volver.
+    ...(Platform.OS === 'web' ? { initialRouteName: 'Tabs' as const } : {}),
     screens: {
       PublicBinder: 'u/:username',
       PublicWishlist: 'u/:username/wishlist',
       Detail: 'card/:code',
+      ...(Platform.OS === 'web' ? WEB_INTERNAL_SCREENS : {}),
     },
   },
 };
