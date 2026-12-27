@@ -281,7 +281,7 @@ export async function addCard(
 
 export async function removeCard(wishlistId: string, code: string, suffix: string): Promise<void> {
   const map = { ...(await read()) };
-  if (!map[wishlistId]) return;
+  if (!map[wishlistId] || isTombstone(map[wishlistId])) return;
   const cards = { ...map[wishlistId].cards };
   delete cards[wishCardKey(code, suffix)];
   map[wishlistId] = touch({ ...map[wishlistId], cards });
@@ -296,7 +296,7 @@ export async function adjustNeeded(
   delta: number,
 ): Promise<void> {
   const map = { ...(await read()) };
-  if (!map[wishlistId]) return;
+  if (!map[wishlistId] || isTombstone(map[wishlistId])) return;
   const key = wishCardKey(code, suffix);
   const current = map[wishlistId].cards[key]?.needed ?? 0;
   const next = current + delta;

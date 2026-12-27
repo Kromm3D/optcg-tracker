@@ -14,6 +14,11 @@
 // wishlists usan la misma sync en los dos casos (lib/syncMerge.ts explica cómo
 // se distinguen los nuevos de los borrados). La sincronización en tiempo real
 // entre dispositivos (realtime) queda fuera de v1.
+//
+// Riesgo conocido: un documento se lee y se escribe en varias llamadas, sin
+// transacción. Dos dispositivos subiéndolo a la vez pueden, raras veces, dejar
+// cartas distintas con el mismo `updated_at`, sin error, hasta que se vuelva a
+// editar. Arreglarlo pide una RPC de Postgres que lo sustituya de una vez.
 
 import { Platform } from 'react-native';
 import { supabase } from './supabase';
@@ -30,6 +35,7 @@ import {
 import * as deckStore from './decks';
 import type { Deck } from './decks';
 import * as wishlistStore from './wishlists';
+import { fetchAll, type Row } from './fetchAll';
 import { INCOMPLETE_MS, mergeDocs, type SyncDoc } from './syncMerge';
 import {
   applyFromSync as applySettings,
@@ -153,15 +159,32 @@ function enqueue(label: string, job: () => Promise<void>): Promise<void> {
   return queue;
 }
 
+/** Ejecuta todas las tareas aunque alguna falle, y al final relanza el último
+ *  error para que el estado quede en 'error'. */
+async function runEach<T>(items: T[], run: (item: T) => Promise<unknown>): Promise<void> {
+  let failed: { error: unknown } | null = null;
+  for (const item of items) {
+    try {
+      await run(item);
+    } catch (error) {
+      console.warn('[sync] error:', error);
+      failed = { error };
+    }
+  }
+  if (failed) throw failed.error;
+}
+
 function reconcileAll(): Promise<void> {
   reconciling = true;
   return enqueue('reconcile', async () => {
     // Sin esperar al disco, un reconcile al arrancar tomaría lo local por vacío.
-    await Promise.all([listCollection(), loadSettings()]);
-    await reconcileCollection();
-    await reconcileSettings();
-    await syncWishlists();
-    await syncDecks();
+    await loadSettings();
+    const uid = userId;
+    await runEach(
+      [reconcileCollection, reconcileSettings, syncWishlists, syncDecks],
+      // Si cambia la cuenta a medias, el resto es del reconcile que viene detrás.
+      (job) => (userId === uid ? job() : Promise.resolve()),
+    );
   }).finally(() => {
     reconciling = false;
   });
@@ -169,7 +192,7 @@ function reconcileAll(): Promise<void> {
 
 function pushDomain(domain: SyncDomain): Promise<void> {
   return enqueue(`push ${domain}`, async () => {
-    if (domain === 'collection') await pushCollection();
+    if (domain === 'collection') await reconcileCollection();
     else if (domain === 'settings') await pushSettings();
     else if (domain === 'wishlists') await syncWishlists();
     else if (domain === 'decks') await syncDecks();
@@ -177,69 +200,191 @@ function pushDomain(domain: SyncDomain): Promise<void> {
 }
 
 // ─── Collection (LWW bidireccional por item) ────────────────────────────────
+//
+// Arranque y cambios locales pasan por el mismo reconcile (B-21): un push ciego
+// pisaba filas más nuevas y borraba del servidor lo añadido en otro
+// dispositivo. Aquí nunca se borran filas: un borrado es una lápida (count 0).
+//
+// Lo pagado va aparte, en `collection_costs`, que solo lee su dueño (B-20,
+// migración 0007). Sin esa tabla los costes se quedan en el dispositivo.
+
+/** Filas por upsert. */
+const UPSERT_CHUNK = 500;
 
 async function reconcileCollection(): Promise<void> {
   const sb = supabase!;
-  const { data, error } = await sb
-    .from('collection_items')
-    .select(
-      'code, suffix, count, updated_at, condition, language, graded_company, graded_grade, acquired_unit_price, acquired_at',
-    )
-    .eq('user_id', userId);
-  if (error) throw error;
+  const uid = userId!;
+  await listCollection();
+  const rows = await fetchAll((from, to) =>
+    sb
+      .from('collection_items')
+      .select(
+        'code, suffix, count, updated_at, condition, language, graded_company, graded_grade',
+      )
+      .eq('user_id', uid)
+      .order('code')
+      .order('suffix')
+      .range(from, to),
+  );
+  const costs = await fetchCosts(uid);
+  await assertSession(uid);
 
+  // Desde aquí hasta `replaceCollection` no puede haber ningún `await`: un
+  // cambio local en medio se perdería.
   // Incluye lápidas (count 0) a propósito: son la única forma de que el
   // reconcile distinga "esto nunca ha estado aquí" de "esto lo borré yo".
-  // Sin ellas, la rama `!localItem` de abajo resucitaba cualquier borrado
-  // (B-17).
+  // Sin ellas se resucitaba cualquier borrado (B-17).
   const local = getCollectionCache();
-  const merged: Record<string, CollectionItem> = {};
+  const merged: Record<string, CollectionItem> = { ...local };
+  const onServer = new Set<string>();
   const upserts: CollectionItem[] = [];
+  const serverMsByKey = new Map<string, number>();
+  let changed = false;
 
-  for (const it of Object.values(local)) merged[it.key] = it;
-
-  for (const row of data ?? []) {
+  for (const row of rows) {
     const key = `${row.code}${row.suffix}`;
+    onServer.add(key);
     const serverMs = toMs(row.updated_at);
-    const localItem = merged[key];
-    if (!localItem) {
-      merged[key] = { key, code: row.code, suffix: row.suffix, count: row.count, updatedAt: serverMs, ...metaFromRow(row) };
-    } else if (serverMs > (localItem.updatedAt ?? 0)) {
-      // El servidor gana entero: si su fila es más nueva, sus metadatos también
-      // lo son. Fusionar campo a campo resucitaría datos que el usuario borró
-      // en el otro dispositivo.
-      merged[key] = { key, code: row.code, suffix: row.suffix, count: row.count, updatedAt: serverMs, ...metaFromRow(row) };
+    serverMsByKey.set(key, serverMs);
+    const mine = local[key];
+    const mineMs = mine?.updatedAt ?? 0;
+    if (mine && mineMs > serverMs) {
+      upserts.push(mine);
+      continue;
+    }
+    // El servidor gana entero, también en un empate (así dos dispositivos no se
+    // pisan por turnos). Fusionar campo a campo resucitaría datos que el usuario
+    // borró en el otro dispositivo.
+    const theirs: CollectionItem = {
+      key,
+      code: row.code,
+      suffix: row.suffix,
+      count: row.count,
+      updatedAt: serverMs,
+      ...metaFromRow(row),
+      // Los costes se resuelven después, contra su propia tabla.
+      ...(mine && row.count > 0 ? costOf(mine) : undefined),
+    };
+    if (!mine || !sameItem(mine, theirs)) {
+      merged[key] = theirs;
+      changed = true;
+    }
+  }
+  for (const item of Object.values(local)) if (!onServer.has(item.key)) upserts.push(item);
+
+  const costUpserts: Row[] = [];
+  if (costs) {
+    for (const item of Object.values(merged)) {
+      const row = costs.get(item.key);
+      const mine = local[item.key];
+      const mineMs = mine?.updatedAt ?? 0;
+      const serverMs = serverMsByKey.get(item.key) ?? -1;
+      const cost = resolveCost(item, mine, row, mineMs > serverMs, serverMs > mineMs);
+      if (cost.acquiredUnitPrice !== item.acquiredUnitPrice || cost.acquiredAt !== item.acquiredAt) {
+        merged[item.key] = { ...withoutCost(item), ...cost };
+        changed = true;
+      }
+      // Sin fila y sin coste no hay nada que decir.
+      const stored = row ? costFromRow(row) : {};
+      const differs = cost.acquiredUnitPrice !== stored.acquiredUnitPrice || cost.acquiredAt !== stored.acquiredAt;
+      if (differs || (row && isMigrated(row))) {
+        costUpserts.push({
+          user_id: uid,
+          code: item.code,
+          suffix: item.suffix,
+          acquired_unit_price: cost.acquiredUnitPrice ?? null,
+          acquired_at: cost.acquiredAt ? toIso(cost.acquiredAt) : null,
+          // Nunca 'epoch', que significa "copiado por la migración".
+          updated_at: toIso(Math.max(item.updatedAt ?? 0, 1)),
+        });
+      }
     }
   }
 
-  // Las lápidas SÍ se suben (count 0): así el borrado llega al resto de
-  // dispositivos en vez de quedarse en este. Se limpian solas por TTL en
-  // lib/collection.ts.
-  // Lo que el servidor no tiene o tiene desactualizado → upsert.
-  const serverByKey = new Map((data ?? []).map((r) => [`${r.code}${r.suffix}`, r]));
-  for (const item of Object.values(merged)) {
-    const srv = serverByKey.get(item.key);
-    if (!srv || toMs(srv.updated_at) < (item.updatedAt ?? 0) || srv.count !== item.count) {
-      upserts.push(item);
-    }
-  }
-
-  replaceCollection(Object.values(merged));
-  if (upserts.length) await upsertCollectionRows(upserts);
+  if (changed) replaceCollection(Object.values(merged));
+  // Costes antes que items: si se corta a medias, el item sigue pendiente y se
+  // reintenta todo.
+  await upsertChunked('collection_costs', costUpserts);
+  await upsertCollectionRows(uid, upserts);
 }
 
-async function pushCollection(): Promise<void> {
-  const sb = supabase!;
-  const local = Object.values(getCollectionCache());
-  if (local.length) await upsertCollectionRows(local);
+type Cost = Pick<CollectionItem, 'acquiredUnitPrice' | 'acquiredAt'>;
 
-  // Borrar del servidor lo que ya no está en local (mirror).
-  const { data } = await sb.from('collection_items').select('code, suffix').eq('user_id', userId);
-  const localKeys = new Set(local.map((i) => i.key));
-  const stale = (data ?? []).filter((r) => !localKeys.has(`${r.code}${r.suffix}`));
-  for (const r of stale) {
-    await sb.from('collection_items').delete().match({ user_id: userId, code: r.code, suffix: r.suffix });
+/** Costes del servidor por variante, o null si falta la migración 0007. */
+async function fetchCosts(uid: string): Promise<Map<string, Row> | null> {
+  const sb = supabase!;
+  try {
+    const rows = await fetchAll((from, to) =>
+      sb
+        .from('collection_costs')
+        .select('code, suffix, acquired_unit_price, acquired_at, updated_at')
+        .eq('user_id', uid)
+        .order('code')
+        .order('suffix')
+        .range(from, to),
+    );
+    return new Map(rows.map((r) => [`${r.code}${r.suffix}`, r]));
+  } catch (e) {
+    // PostgREST / Postgres: la tabla no existe. Otro error sí aborta la sync.
+    const code = (e as { code?: string }).code;
+    if (code === 'PGRST205' || code === '42P01') return null;
+    throw e;
   }
+}
+
+/** Fila copiada por la migración 0007, que ningún dispositivo ha confirmado. */
+const isMigrated = (row: Row): boolean => toMs(row.updated_at) === 0;
+
+function costOf(item: CollectionItem): Cost {
+  const out: Cost = {};
+  if (item.acquiredUnitPrice != null) out.acquiredUnitPrice = item.acquiredUnitPrice;
+  if (item.acquiredAt) out.acquiredAt = item.acquiredAt;
+  return out;
+}
+
+function costFromRow(row: Row): Cost {
+  const out: Cost = {};
+  if (row.acquired_unit_price != null) out.acquiredUnitPrice = Number(row.acquired_unit_price);
+  if (row.acquired_at) out.acquiredAt = toMs(row.acquired_at);
+  return out;
+}
+
+function withoutCost(item: CollectionItem): CollectionItem {
+  const { acquiredUnitPrice, acquiredAt, ...rest } = item;
+  return rest;
+}
+
+/** Coste que corresponde al item ya fusionado. Que falte la fila o que venga de
+ *  la migración no borra nunca un coste que este dispositivo tenga. */
+function resolveCost(
+  item: CollectionItem,
+  mine: CollectionItem | undefined,
+  row: Row | undefined,
+  localNewer: boolean,
+  serverNewer: boolean,
+): Cost {
+  if (item.count <= 0) return {};
+  const local = mine && mine.count > 0 ? costOf(mine) : {};
+  const hasLocal = local.acquiredUnitPrice != null || local.acquiredAt != null;
+  if (!row) return local;
+  if (!mine) return costFromRow(row);
+  if (isMigrated(row)) return hasLocal ? local : costFromRow(row);
+  if (toMs(row.updated_at) >= (mine.updatedAt ?? 0) || serverNewer) return costFromRow(row);
+  // La fila es anterior a lo que hay aquí.
+  return localNewer || hasLocal ? local : costFromRow(row);
+}
+
+function sameItem(a: CollectionItem, b: CollectionItem): boolean {
+  return (
+    a.count === b.count &&
+    (a.updatedAt ?? 0) === (b.updatedAt ?? 0) &&
+    a.condition === b.condition &&
+    a.language === b.language &&
+    a.graded?.company === b.graded?.company &&
+    a.graded?.grade === b.graded?.grade &&
+    a.acquiredUnitPrice === b.acquiredUnitPrice &&
+    a.acquiredAt === b.acquiredAt
+  );
 }
 
 /** Fila del servidor → metadatos físicos del CollectionItem. Sólo se copian
@@ -252,15 +397,12 @@ function metaFromRow(row: Record<string, unknown>): Partial<CollectionItem> {
   if (row.graded_company && row.graded_grade != null) {
     out.graded = { company: String(row.graded_company), grade: Number(row.graded_grade) };
   }
-  if (row.acquired_unit_price != null) out.acquiredUnitPrice = Number(row.acquired_unit_price);
-  if (row.acquired_at) out.acquiredAt = toMs(row.acquired_at as string);
   return out;
 }
 
-async function upsertCollectionRows(items: CollectionItem[]): Promise<void> {
-  const sb = supabase!;
+async function upsertCollectionRows(uid: string, items: CollectionItem[]): Promise<void> {
   const rows = items.map((i) => ({
-    user_id: userId,
+    user_id: uid,
     code: i.code,
     suffix: i.suffix,
     count: i.count,
@@ -269,11 +411,18 @@ async function upsertCollectionRows(items: CollectionItem[]): Promise<void> {
     language: i.language ?? null,
     graded_company: i.graded?.company ?? null,
     graded_grade: i.graded?.grade ?? null,
-    acquired_unit_price: i.acquiredUnitPrice ?? null,
-    acquired_at: i.acquiredAt ? toIso(i.acquiredAt) : null,
   }));
-  const { error } = await sb.from('collection_items').upsert(rows, { onConflict: 'user_id,code,suffix' });
-  if (error) throw error;
+  await upsertChunked('collection_items', rows);
+}
+
+async function upsertChunked(table: string, rows: Row[]): Promise<void> {
+  const sb = supabase!;
+  for (let i = 0; i < rows.length; i += UPSERT_CHUNK) {
+    const { error } = await sb
+      .from(table)
+      .upsert(rows.slice(i, i + UPSERT_CHUNK), { onConflict: 'user_id,code,suffix' });
+    if (error) throw error;
+  }
 }
 
 // ─── Settings (LWW, una sola fila jsonb) ────────────────────────────────────
@@ -310,27 +459,8 @@ async function pushSettings(): Promise<void> {
 
 // ─── Mazos y wishlists (LWW por documento; cards reemplazadas en bloque) ─────
 
-/** Máximo de filas por respuesta (`max_rows` en supabase/config.toml). */
-const PAGE = 1000;
 /** Ids por filtro `in(...)`, para no pasarse de largo en la URL. */
 const ID_CHUNK = 100;
-
-type Row = Record<string, any>;
-
-/** Lee todas las páginas. Una respuesta cortada haría pasar por borrado (o por
- *  vacío) algo que sigue en el servidor. */
-async function fetchAll(
-  page: (from: number, to: number) => PromiseLike<{ data: Row[] | null; error: unknown }>,
-): Promise<Row[]> {
-  const out: Row[] = [];
-  for (;;) {
-    const { data, error } = await page(out.length, out.length + PAGE - 1);
-    if (error) throw error;
-    if (!data?.length) return out;
-    out.push(...data);
-    if (data.length < PAGE) return out;
-  }
-}
 
 interface DocTable<T extends SyncDoc> {
   /** Tabla de documentos y sus columnas. */
@@ -376,15 +506,21 @@ async function fetchDocs<T extends SyncDoc>(cfg: DocTable<T>, uid: string): Prom
   return rows.map((r) => cfg.fromRow(r, cardsByDoc.get(r.id) ?? []));
 }
 
-/** Sube un documento. `updated_at` se escribe lo último: si se corta a medias,
- *  la fila sigue pareciendo antigua y se reintenta, y ningún otro dispositivo
- *  adopta un mazo sin cartas creyendo que es la versión nueva. */
-async function pushDoc<T extends SyncDoc>(cfg: DocTable<T>, doc: T, isNew: boolean, uid: string): Promise<void> {
+/** Sube un documento. La fila queda marcada como incompleta mientras se
+ *  cambian las cartas y `updated_at` se escribe lo último: si se corta a
+ *  medias, se reintenta y ningún otro dispositivo adopta un mazo sin cartas.
+ *  Devuelve false si el id ya es de otra cuenta y no se ha subido. */
+async function pushDoc<T extends SyncDoc>(cfg: DocTable<T>, doc: T, isNew: boolean, uid: string): Promise<boolean> {
   const sb = supabase!;
   if (isNew) {
     const { error } = await sb
       .from(cfg.table)
       .insert({ ...cfg.toRow(doc), user_id: uid, updated_at: toIso(INCOMPLETE_MS) });
+    // Clave duplicada en una fila que no vemos: es de otra cuenta usada aquí.
+    if ((error as { code?: string } | null)?.code === '23505') return false;
+    if (error) throw error;
+  } else {
+    const { error } = await sb.from(cfg.table).update({ updated_at: toIso(INCOMPLETE_MS) }).eq('id', doc.id);
     if (error) throw error;
   }
   const { error: delErr } = await sb.from(cfg.cardTable).delete().eq(cfg.fk, doc.id);
@@ -394,11 +530,22 @@ async function pushDoc<T extends SyncDoc>(cfg: DocTable<T>, doc: T, isNew: boole
     const { error } = await sb.from(cfg.cardTable).insert(cards);
     if (error) throw error;
   }
-  const { error } = await sb
+  const { data, error } = await sb
     .from(cfg.table)
     .update({ ...cfg.toRow(doc), updated_at: toIso(doc.updatedAt) })
-    .eq('id', doc.id);
+    .eq('id', doc.id)
+    .select('id');
   if (error) throw error;
+  // Sin fila (la borró otro dispositivo) no se puede dar por subido.
+  if (!data?.length) throw new Error('document vanished during push');
+  return true;
+}
+
+/** Se llama tras leer: con la sesión caída, la RLS devuelve listas vacías sin
+ *  dar error, y eso se leería como que el servidor no tiene nada. */
+async function assertSession(uid: string): Promise<void> {
+  const { data } = await supabase!.auth.getSession();
+  if (data.session?.user.id !== uid || userId !== uid) throw new Error('session changed during sync');
 }
 
 async function syncDocs<T extends SyncDoc>(cfg: DocTable<T>): Promise<void> {
@@ -406,26 +553,30 @@ async function syncDocs<T extends SyncDoc>(cfg: DocTable<T>): Promise<void> {
   const uid = userId!;
   const server = await fetchDocs(cfg, uid);
 
-  // Con la sesión caída, la RLS devuelve listas vacías sin dar error, y eso se
-  // leería como "todo borrado en otro dispositivo".
-  const { data } = await sb.auth.getSession();
-  if (data.session?.user.id !== uid || userId !== uid) throw new Error('session changed during sync');
+  await assertSession(uid);
 
   const local = await cfg.store.loadForSync();
   const { next, push, remove } = mergeDocs(local, server, uid);
   await cfg.store.replaceAllFromSync(next);
 
-  if (remove.length) {
-    const { error } = await sb.from(cfg.table).delete().in('id', remove);
-    if (error) throw error;
-  }
   const onServer = new Set(server.map((d) => d.id));
   const done = new Map<string, number>();
+  // Un documento que falla no frena a los demás.
   try {
-    for (const doc of push) {
-      await pushDoc(cfg, doc, !onServer.has(doc.id), uid);
-      done.set(doc.id, doc.updatedAt ?? 0);
-    }
+    await runEach(
+      [
+        ...remove.map((id) => async () => {
+          // Solo si nadie lo ha editado después de borrarlo aquí.
+          const at = local.find((d) => d.id === id)?.updatedAt;
+          const { error } = await sb.from(cfg.table).delete().eq('id', id).lte('updated_at', toIso(at));
+          if (error) throw error;
+        }),
+        ...push.map((doc) => async () => {
+          if (await pushDoc(cfg, doc, !onServer.has(doc.id), uid)) done.set(doc.id, doc.updatedAt ?? 0);
+        }),
+      ],
+      (job) => job(),
+    );
   } finally {
     if (done.size) await cfg.store.markSynced(done, uid);
   }

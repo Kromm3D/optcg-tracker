@@ -12,6 +12,7 @@
 
 import { supabase } from './supabase';
 import { getUser } from './auth';
+import { fetchAll, type Row } from './fetchAll';
 import type {
   CollectionItem,
   FriendEdge,
@@ -179,20 +180,28 @@ export async function removeEdge(edgeId: string): Promise<FriendsResult> {
 
 /** Colección de un amigo (vacío si no compartida / sin permiso). */
 export async function getFriendCollection(userId: string): Promise<CollectionItem[]> {
-  if (!supabase) return [];
-  const { data, error } = await supabase
-    .from('collection_items')
-    .select('code, suffix, count')
-    .eq('user_id', userId)
-    // Las lápidas de borrado (count 0) viajan al servidor para propagar el
-    // borrado entre dispositivos, pero no son cartas: fuera de cualquier vista
-    // ajena. Ver B-17 en AGENTS.md.
-    .gt('count', 0);
-  if (error) {
-    console.warn('[friends] getFriendCollection error:', error.message);
+  const sb = supabase;
+  if (!sb) return [];
+  let data: Row[];
+  try {
+    data = await fetchAll((from, to) =>
+      sb
+        .from('collection_items')
+        .select('code, suffix, count')
+        .eq('user_id', userId)
+        // Las lápidas de borrado (count 0) viajan al servidor para propagar el
+        // borrado entre dispositivos, pero no son cartas: fuera de cualquier
+        // vista ajena. Ver B-17 en AGENTS.md.
+        .gt('count', 0)
+        .order('code')
+        .order('suffix')
+        .range(from, to),
+    );
+  } catch (e) {
+    console.warn('[friends] getFriendCollection error:', (e as Error).message);
     return [];
   }
-  return (data ?? []).map((r) => ({ key: `${r.code}${r.suffix}`, code: r.code, suffix: r.suffix, count: r.count }));
+  return data.map((r) => ({ key: `${r.code}${r.suffix}`, code: r.code, suffix: r.suffix, count: r.count }));
 }
 
 /** Wishlists de un amigo (vacío si no compartidas / sin permiso). */
@@ -202,19 +211,28 @@ export async function getFriendWishlists(userId: string): Promise<Wishlist[]> {
     .from('wishlists')
     .select('id, name, created_at, updated_at')
     .eq('user_id', userId);
-  if (error || !wls?.length) return [];
-  const ids = wls.map((w) => w.id);
-  const { data: cards } = await supabase
-    .from('wishlist_cards')
-    .select('wishlist_id, code, suffix, needed, added_at')
-    .in('wishlist_id', ids);
+  // Las filas a medio subir (lib/sync.ts) se verían sin cartas.
+  const done = (wls ?? []).filter((w) => toMs(w.updated_at) >= 0);
+  if (error || !done.length) return [];
+  const ids = done.map((w) => w.id);
+  const sb = supabase;
+  const cards = await fetchAll((from, to) =>
+    sb
+      .from('wishlist_cards')
+      .select('wishlist_id, code, suffix, needed, added_at')
+      .in('wishlist_id', ids)
+      .order('wishlist_id')
+      .order('code')
+      .order('suffix')
+      .range(from, to),
+  ).catch((): Row[] => []);
   const byWl = new Map<string, Wishlist['cards']>();
-  for (const c of cards ?? []) {
+  for (const c of cards) {
     const m = byWl.get(c.wishlist_id) ?? {};
     m[`${c.code}${c.suffix}`] = { code: c.code, suffix: c.suffix, needed: c.needed, addedAt: toMs(c.added_at) };
     byWl.set(c.wishlist_id, m);
   }
-  return wls.map((w) => ({
+  return done.map((w) => ({
     id: w.id,
     name: w.name,
     cards: byWl.get(w.id) ?? {},
@@ -230,16 +248,20 @@ export async function getFriendDecks(userId: string): Promise<Deck[]> {
     .from('decks')
     .select('id, name, leader_id, created_at, updated_at')
     .eq('user_id', userId);
-  if (error || !decks?.length) return [];
-  const ids = decks.map((d) => d.id);
-  const { data: cards } = await supabase.from('deck_cards').select('deck_id, code, qty').in('deck_id', ids);
+  const done = (decks ?? []).filter((d) => toMs(d.updated_at) >= 0); // igual que en wishlists
+  if (error || !done.length) return [];
+  const ids = done.map((d) => d.id);
+  const sb = supabase;
+  const cards = await fetchAll((from, to) =>
+    sb.from('deck_cards').select('deck_id, code, qty').in('deck_id', ids).order('deck_id').order('code').range(from, to),
+  ).catch((): Row[] => []);
   const byDeck = new Map<string, Deck['cards']>();
-  for (const c of cards ?? []) {
+  for (const c of cards) {
     const arr = byDeck.get(c.deck_id) ?? [];
     arr.push({ code: c.code, qty: c.qty });
     byDeck.set(c.deck_id, arr);
   }
-  return decks.map((d) => ({
+  return done.map((d) => ({
     id: d.id,
     name: d.name,
     leaderId: d.leader_id ?? undefined,

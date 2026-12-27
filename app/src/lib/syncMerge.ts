@@ -65,6 +65,11 @@ export function mergeDocs<T extends SyncDoc>(local: T[], server: T[], userId: st
       out.push.push(doc);
       continue;
     }
+    // Otro dispositivo la está subiendo: no le echamos encima una copia sin cambios.
+    if (srv.updatedAt === INCOMPLETE_MS && doc.synced?.at === mine) {
+      out.next.push(doc);
+      continue;
+    }
     if ((srv.updatedAt ?? 0) === mine) {
       adopt(doc);
       continue;
