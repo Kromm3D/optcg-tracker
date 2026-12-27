@@ -145,12 +145,9 @@ ajustes de Supabase. Lista completa en `docs/WEB_LAUNCH_PENDING.md`.
   entre 1.º y 2.º. Un embedding tampoco ganó claramente con 11 fotos reales (5/9 contra 5/9).
   **Siguiente paso:** 20-30 escaneos reales con el volcado (§3.1).
 - **Datos:** OP17 no tiene portada ni precios reales, OP18 no tiene fecha, faltan alt-arts en el catálogo y 19 eventos tienen `cost: null` (también en la web oficial).
-- **B-24 — "Añadir lo que falta" de un mazo resta dos veces lo que ya tienes.** `DeckDetailScreen`
-  guarda `needed = copias del mazo - poseídas`, y la wishlist vuelve a restar las poseídas: con 2 de 4
-  sale como completa. Lo más simple es guardar las copias del mazo.
 
 Cerrados: B-01, B-02, B-03, B-05, B-06, B-08, B-10 a B-13, B-15, B-17, B-19, B-21, B-22 (necesita la
-0009, §1; una app sin actualizar aún sube en varios pasos) y B-23. Detalle en el diario.
+0009, §1; una app sin actualizar aún sube en varios pasos), B-23 y B-24. Detalle en el diario.
 
 ### 3.1 Cómo medir el encuadre real (B-14), en el PC, con Git Bash desde la raíz
 

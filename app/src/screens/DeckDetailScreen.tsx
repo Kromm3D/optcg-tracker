@@ -149,8 +149,8 @@ export function DeckDetailScreen({ route, navigation }: DeckDetailScreenProps) {
     const missing: Array<{ code: string; needed: number }> = [];
     for (const dc of deck.cards) {
       const owned = getOwnedFor(dc.code);
-      const need = dc.qty - owned;
-      if (need > 0) missing.push({ code: dc.code, needed: need });
+      // La wishlist ya descuenta lo que tienes: se guarda el total del mazo.
+      if (owned < dc.qty) missing.push({ code: dc.code, needed: dc.qty });
     }
     if (missing.length === 0) {
       showToast(t('deck.missingNone'));
