@@ -18,10 +18,10 @@
 // Los datos locales tienen dueño (lib/accountData.ts): antes de sincronizar otra
 // cuenta se apartan y se ponen los suyos (lib/accountSwap.ts).
 //
-// Riesgo conocido: un documento se lee y se escribe en varias llamadas, sin
-// transacción. Dos dispositivos subiéndolo a la vez pueden, raras veces, dejar
-// cartas distintas con el mismo `updated_at`, sin error, hasta que se vuelva a
-// editar. Arreglarlo pide una RPC de Postgres que lo sustituya de una vez.
+// Cada documento se sube con una RPC que lo sustituye de una vez (migración
+// 0009). Sin ella se sube en varios pasos, y dos dispositivos a la vez pueden
+// dejar cartas distintas con el mismo `updated_at`. Leerlo son dos peticiones:
+// si cambia en medio, el `updated_at` leído queda viejo y la siguiente lo trae.
 
 import { Platform } from 'react-native';
 import { supabase } from './supabase';
@@ -57,6 +57,8 @@ let lastSyncedAt: number | null = null;
 let reconciling = false;
 const pushTimers: Partial<Record<SyncDomain, ReturnType<typeof setTimeout>>> = {};
 const listeners = new Set<() => void>();
+/** RPC que el servidor no tiene (falta la 0009), según esta sesión. */
+const missingRpc = new Set<string>();
 
 const PUSH_DEBOUNCE_MS = 1500;
 /** Mínimo entre re-sync al volver a la pestaña (web). */
@@ -94,6 +96,7 @@ if (supabase) {
     const nextId = u?.id ?? null;
     if (nextId === userId) return;
     userId = nextId;
+    missingRpc.clear();
     if (userId) {
       void reconcileAll();
       void pushPremiumBadge(isPremium());
@@ -103,12 +106,7 @@ if (supabase) {
   // Cambios locales → push con debounce (solo si hay sesión). Si hay un
   // reconcile en curso, la cola lo pone detrás: no se descarta.
   onLocalChange((domain) => {
-    if (!userId) return;
-    if (pushTimers[domain]) clearTimeout(pushTimers[domain]);
-    pushTimers[domain] = setTimeout(() => {
-      pushTimers[domain] = undefined;
-      void pushDomain(domain);
-    }, PUSH_DEBOUNCE_MS);
+    if (userId) schedulePush(domain);
   });
 
   // Si cambia el entitlement con sesión iniciada (compra), se sincroniza sin
@@ -204,6 +202,14 @@ function reconcileAll(): Promise<void> {
   }).finally(() => {
     reconciling = false;
   });
+}
+
+function schedulePush(domain: SyncDomain): void {
+  if (pushTimers[domain]) clearTimeout(pushTimers[domain]);
+  pushTimers[domain] = setTimeout(() => {
+    pushTimers[domain] = undefined;
+    void pushDomain(domain);
+  }, PUSH_DEBOUNCE_MS);
 }
 
 function pushDomain(domain: SyncDomain): Promise<void> {
@@ -481,7 +487,9 @@ const ID_CHUNK = 100;
 
 interface DocTable<T extends SyncDoc> {
   /** Tabla de documentos y sus columnas. */
-  table: string;
+  table: 'decks' | 'wishlists';
+  /** Función que guarda un documento de una vez (0009). */
+  rpc: string;
   columns: string;
   /** Tabla de cartas, su clave foránea y sus columnas. */
   cardTable: string;
@@ -523,7 +531,25 @@ async function fetchDocs<T extends SyncDoc>(cfg: DocTable<T>, uid: string): Prom
   return rows.map((r) => cfg.fromRow(r, cardsByDoc.get(r.id) ?? []));
 }
 
-/** Sube un documento. La fila queda marcada como incompleta mientras se
+/** 'stale': el servidor tiene una versión igual o más nueva. 'foreign': el id
+ *  es de otra cuenta. En los dos casos no se ha subido nada. */
+type Saved = 'saved' | 'stale' | 'foreign';
+
+async function saveDoc<T extends SyncDoc>(cfg: DocTable<T>, doc: T, isNew: boolean, uid: string): Promise<Saved> {
+  if (!missingRpc.has(cfg.rpc)) {
+    const { data, error } = await supabase!.rpc(cfg.rpc, {
+      doc: { ...cfg.toRow(doc), user_id: uid, updated_at: toIso(doc.updatedAt) },
+      cards: cfg.toCardRows(doc),
+    });
+    if (!error) return data as Saved;
+    // PostgREST / Postgres: la función no existe.
+    if (error.code !== 'PGRST202' && error.code !== '42883') throw error;
+    missingRpc.add(cfg.rpc);
+  }
+  return (await pushDoc(cfg, doc, isNew, uid)) ? 'saved' : 'foreign';
+}
+
+/** Sube un documento en varios pasos (sin la 0009). La fila queda marcada como incompleta mientras se
  *  cambian las cartas y `updated_at` se escribe lo último: si se corta a
  *  medias, se reintenta y ningún otro dispositivo adopta un mazo sin cartas.
  *  Devuelve false si el id ya es de otra cuenta y no se ha subido. */
@@ -585,6 +611,7 @@ async function syncDocs<T extends SyncDoc>(cfg: DocTable<T>, uid: string): Promi
 
   const onServer = new Set(server.map((d) => d.id));
   const done = new Map<string, number>();
+  let stale = false;
   // Un documento que falla no frena a los demás.
   try {
     await runEach(
@@ -596,19 +623,24 @@ async function syncDocs<T extends SyncDoc>(cfg: DocTable<T>, uid: string): Promi
           if (error) throw error;
         }),
         ...push.map((doc) => async () => {
-          if (await pushDoc(cfg, doc, !onServer.has(doc.id), uid)) done.set(doc.id, doc.updatedAt ?? 0);
+          const saved = await saveDoc(cfg, doc, !onServer.has(doc.id), uid);
+          if (saved === 'saved') done.set(doc.id, doc.updatedAt ?? 0);
+          else if (saved === 'stale') stale = true;
         }),
       ],
       (job) => job(),
     );
   } finally {
     if (done.size) await cfg.store.markSynced(done, uid);
+    // Otro dispositivo ha subido algo entre la lectura y la subida: se trae.
+    if (stale) schedulePush(cfg.table);
   }
 }
 
 const syncWishlists = (uid: string) =>
   syncDocs<Wishlist>({
     table: 'wishlists',
+    rpc: 'save_wishlist',
     columns: 'id, name, created_at, updated_at',
     cardTable: 'wishlist_cards',
     fk: 'wishlist_id',
@@ -641,6 +673,7 @@ const syncWishlists = (uid: string) =>
 const syncDecks = (uid: string) =>
   syncDocs<Deck>({
     table: 'decks',
+    rpc: 'save_deck',
     columns: 'id, name, leader_id, created_at, updated_at',
     cardTable: 'deck_cards',
     fk: 'deck_id',
