@@ -25,7 +25,8 @@
 |---|---|
 | `origin/claude/busy-babbage-05u4ck`, `origin/claude/determined-cori-g9w9ap`, `origin/fix/qa-sync-tombstones-trade`, `origin/price-tracking`, `origin/feature/scan-action-modes` | Integradas en `main-aihyvf`. Se pueden borrar cuando esté en `main` |
 | `origin/data/catalog-refresh` (PR #5) | **No mergear**: trae fotos de carta. Sus datos ya están, regenerados con el scraper actual. Cerrar el PR |
-| `feature/scanner-embeddings`, `feature/wishlist-acquired`, `feature/image-download-throughput`, `wip/scanner-foil-regionseg` | **Solo en el PC de Eloi.** Sin integrar |
+| `origin/feature/wishlist-acquired`, `origin/feature/scanner-embeddings` | Integradas en `main-aihyvf` (2026-12-27) |
+| `origin/feature/image-download-throughput`, `origin/wip/scanner-foil-regionseg` | En GitHub, sin integrar |
 
 ### Migraciones pendientes en producción, en este orden
 Aplicadas: 0001-0005. La app nueva funciona sin las demás, con las limitaciones indicadas.
@@ -79,9 +80,12 @@ y `add_entitlements_table`.
 - **Valor**: P&L contra coste (`portfolio.ts`), histórico diario privado (`valueHistory.ts`),
   gráfica, alertas de precio dentro de la app y divisas con tasa fija.
 - **Binder**: Collection, Wishlist y Trade, con selección múltiple.
-- **Wishlists**: varias, con coste para completar y página pública.
-- **Mazos**: estadísticas, % completado, importar y exportar OPTCGSim. Pasar de 50 cartas avisa, no bloquea.
-  Se pueden archivar (solo local).
+- **Wishlists**: varias, con coste para completar y página pública. `needed` es el total que quieres
+  (la pantalla le resta lo que posees). "La tengo" suma una copia de esa variante a la colección, con
+  Deshacer; la entrada sale al tener `needed` copias de la variante (`acquireCard`). Verificado en web.
+- **Ficha de carta**: "En tus mazos" lista los mazos que la llevan (sin borrados ni archivados).
+- **Mazos**: estadísticas, % completado, importar y exportar OPTCGSim. Pasar de 50 cartas avisa, no bloquea, igual que
+  las cartas sin ningún color del líder (sin líder no se comprueba). Se pueden archivar (solo local).
 - **Estadísticas, coincidencias con amigos e historial de intercambios**: `StatsScreen`, `MatchesScreen`, `FriendProfileScreen`.
 - **Premium: apagado** (`PREMIUM_ENABLED = false` en `config.ts`), no bloquea ni muestra nada. Antes de
   encenderlo: tienda, migración de `is_premium` en el repo y que nadie pueda concedérselo solo.
@@ -139,11 +143,50 @@ ajustes de Supabase. Lista completa en `docs/WEB_LAUNCH_PENDING.md`.
 - **B-14 — El escáner falla si el encuadre se desvía más de ~4-5 %.** Descartado con mediciones
   (no repetir): más resolución, esquinas subpíxel, bajar `epsilon`, varios recortes y margen
   entre 1.º y 2.º. Un embedding tampoco ganó claramente con 11 fotos reales (5/9 contra 5/9).
-  **Siguiente paso:** medir recortes reales del móvil con `feature/scanner-embeddings`.
+  **Siguiente paso:** 20-30 escaneos reales con el volcado (§3.1).
 - **Datos:** OP17 no tiene portada ni precios reales, OP18 no tiene fecha, faltan alt-arts en el catálogo y 19 eventos tienen `cost: null` (también en la web oficial).
+- **B-24 — "Añadir lo que falta" de un mazo resta dos veces lo que ya tienes.** `DeckDetailScreen`
+  guarda `needed = copias del mazo - poseídas`, y la wishlist vuelve a restar las poseídas: con 2 de 4
+  sale como completa. Lo más simple es guardar las copias del mazo.
 
 Cerrados: B-01, B-02, B-03, B-05, B-06, B-08, B-10 a B-13, B-15, B-17, B-19, B-21, B-22 (necesita la
 0009, §1; una app sin actualizar aún sube en varios pasos) y B-23. Detalle en el diario.
+
+### 3.1 Cómo medir el encuadre real (B-14), en el PC, con Git Bash desde la raíz
+
+El volcado solo existe compilando con `EXPO_PUBLIC_SCAN_DEBUG=1`, y solo se pueden sacar los ficheros
+de una build debug. Sin probar en un móvil.
+
+```bash
+cd app && npm install && EXPO_PUBLIC_SCAN_DEBUG=1 npm run android   # escanear 20-30 cartas
+cd .. && mkdir -p scripts/real-photos
+adb exec-out run-as com.kromm.horohorotcg tar c -C files scan-debug > scan-debug.tar
+tar xf scan-debug.tar -C scripts/real-photos && rm scan-debug.tar
+# fotos anteriores aparte, sin salir de la carpeta ignorada por git
+mkdir -p scripts/real-photos/antiguas
+mv scripts/real-photos/*.{jpg,jpeg,png,webp} scripts/real-photos/labels.json scripts/real-photos/antiguas/ 2>/dev/null
+python - <<'PY'
+import json, pathlib
+d = pathlib.Path('scripts/real-photos'); lab = {}
+for j in sorted(d.glob('scan-debug/*.json')):
+    r = json.loads(j.read_text())['results']; png = j.with_suffix('.png')
+    (d / png.name).write_bytes(png.read_bytes())
+    lab[png.name] = {'base': r[0]['code'] if r else '', 'quad_pct': [[0,0],[100,0],[100,100],[0,100]]}
+(d / 'labels.json').write_text(json.dumps(lab, indent=1))
+PY
+```
+
+Abrir cada PNG y corregir `base` en `labels.json` (viene con lo que creyó el matcher; vacío si no
+acertó nada). Después, con `dinov2_small_q.onnx` en `scripts/models/`:
+
+```bash
+pip install numpy pillow opencv-python onnxruntime imagehash requests beautifulsoup4
+python scripts/build_web_images.py
+python scripts/eval_real_photos.py --sheet scripts/output/recortes.jpg
+```
+
+La fila `recorte manual` es el recorte tal cual lo entregó la app (la fila `auto` se ignora). En la hoja
+se ve cuánto se desvía el encuadre.
 
 ---
 

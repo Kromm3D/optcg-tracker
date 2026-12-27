@@ -71,6 +71,14 @@ export const DATA_BASE_URL = `${IMAGE_BASE_URL}/data`;
 export const WEB_IMAGES_BASE_URL = '';
 export const WEB_IMAGES_ENABLED = true;
 
+/**
+ * SOLO desarrollo: true guarda en el móvil cada recorte rectificado del escáner
+ * (+ lo que identificó) en Paths.document/scan-debug/, para sacarlos con adb y
+ * medir el encuadre real del Stage-1. Ver lib/scanDebug.ts. Apagado por defecto;
+ * se activa al compilar con `EXPO_PUBLIC_SCAN_DEBUG=1` (sin editar código).
+ */
+export const SCAN_DEBUG_DUMP = process.env.EXPO_PUBLIC_SCAN_DEBUG === '1';
+
 /** URL base de la búsqueda de Cardmarket para One Piece TCG. */
 export const CARDMARKET_BASE = 'https://www.cardmarket.com/en/OnePiece/Products/Search';
 

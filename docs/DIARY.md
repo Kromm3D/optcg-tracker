@@ -6,6 +6,21 @@
 >
 > **Entradas nuevas:** justo debajo de esta cabecera, la más reciente primero.
 
+### 2026-12-27 — Integradas `wishlist-acquired` y `scanner-embeddings`
+
+- **Wishlist.** La migración B-06 de la rama ya existía aquí: se queda la nuestra.
+- **"La tengo"** ya no descuenta `needed` como en la rama: hoy `needed` es el total deseado y la pantalla
+  le resta lo poseído, así que sumar a la colección y además descontar contaba doble. La entrada sale al
+  tener `needed` copias de esa variante. Se añaden Deshacer y un bloqueo de 700 ms contra el doble toque.
+  Se descartó contar por código base: quitaría la paralela buscada por tener ya la base.
+- **"En tus mazos"** espera a la lectura del disco (al entrar por `/card/:code` salía vacío) y no enseña
+  archivados.
+- **Escáner.** Volcado y scripts de evaluación tal cual. Sin la variable, `dumpScanCrop` sale en la
+  primera línea; en web también.
+- **Verificado:** tsc, `build:web` y Playwright a 390 px en los dos temas (las tres funciones, doble
+  toque, deshacer y recarga). **No verificado:** móvil, el volcado, los scripts de evaluación, sync real.
+- Visto de paso: B-24.
+
 ### 2026-12-27 — B-22 (guardado atómico) y B-23 (dos pestañas)
 
 - **B-22.** La 0009 añade `save_deck` y `save_wishlist`: fila y cartas en una transacción, solo si el
