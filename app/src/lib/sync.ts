@@ -163,6 +163,9 @@ function pushDomain(domain: SyncDomain): Promise<void> {
 // Arranque y cambios locales pasan por el mismo reconcile (B-21): un push ciego
 // pisaba filas más nuevas y borraba del servidor lo añadido en otro
 // dispositivo. Aquí nunca se borran filas: un borrado es una lápida (count 0).
+//
+// Lo pagado va aparte, en `collection_costs`, que solo lee su dueño (B-20,
+// migración 0007). Sin esa tabla los costes se quedan en el dispositivo.
 
 /** Filas por upsert. */
 const UPSERT_CHUNK = 500;
@@ -175,13 +178,14 @@ async function reconcileCollection(): Promise<void> {
     sb
       .from('collection_items')
       .select(
-        'code, suffix, count, updated_at, condition, language, graded_company, graded_grade, acquired_unit_price, acquired_at',
+        'code, suffix, count, updated_at, condition, language, graded_company, graded_grade',
       )
       .eq('user_id', uid)
       .order('code')
       .order('suffix')
       .range(from, to),
   );
+  const costs = await fetchCosts(uid);
   await assertSession(uid);
 
   // Desde aquí hasta `replaceCollection` no puede haber ningún `await`: un
@@ -193,12 +197,14 @@ async function reconcileCollection(): Promise<void> {
   const merged: Record<string, CollectionItem> = { ...local };
   const onServer = new Set<string>();
   const upserts: CollectionItem[] = [];
+  const serverMsByKey = new Map<string, number>();
   let changed = false;
 
   for (const row of rows) {
     const key = `${row.code}${row.suffix}`;
     onServer.add(key);
     const serverMs = toMs(row.updated_at);
+    serverMsByKey.set(key, serverMs);
     const mine = local[key];
     const mineMs = mine?.updatedAt ?? 0;
     if (mine && mineMs > serverMs) {
@@ -215,6 +221,8 @@ async function reconcileCollection(): Promise<void> {
       count: row.count,
       updatedAt: serverMs,
       ...metaFromRow(row),
+      // Los costes se resuelven después, contra su propia tabla.
+      ...(mine && row.count > 0 ? costOf(mine) : undefined),
     };
     if (!mine || !sameItem(mine, theirs)) {
       merged[key] = theirs;
@@ -223,8 +231,106 @@ async function reconcileCollection(): Promise<void> {
   }
   for (const item of Object.values(local)) if (!onServer.has(item.key)) upserts.push(item);
 
+  const costUpserts: Row[] = [];
+  if (costs) {
+    for (const item of Object.values(merged)) {
+      const row = costs.get(item.key);
+      const mine = local[item.key];
+      const mineMs = mine?.updatedAt ?? 0;
+      const serverMs = serverMsByKey.get(item.key) ?? -1;
+      const cost = resolveCost(item, mine, row, mineMs > serverMs, serverMs > mineMs);
+      if (cost.acquiredUnitPrice !== item.acquiredUnitPrice || cost.acquiredAt !== item.acquiredAt) {
+        merged[item.key] = { ...withoutCost(item), ...cost };
+        changed = true;
+      }
+      // Sin fila y sin coste no hay nada que decir.
+      const stored = row ? costFromRow(row) : {};
+      const differs = cost.acquiredUnitPrice !== stored.acquiredUnitPrice || cost.acquiredAt !== stored.acquiredAt;
+      if (differs || (row && isMigrated(row))) {
+        costUpserts.push({
+          user_id: uid,
+          code: item.code,
+          suffix: item.suffix,
+          acquired_unit_price: cost.acquiredUnitPrice ?? null,
+          acquired_at: cost.acquiredAt ? toIso(cost.acquiredAt) : null,
+          // Nunca 'epoch', que significa "copiado por la migración".
+          updated_at: toIso(Math.max(item.updatedAt ?? 0, 1)),
+        });
+      }
+    }
+  }
+
   if (changed) replaceCollection(Object.values(merged));
+  // Costes antes que items: si se corta a medias, el item sigue pendiente y se
+  // reintenta todo.
+  await upsertChunked('collection_costs', costUpserts);
   await upsertCollectionRows(uid, upserts);
+}
+
+type Cost = Pick<CollectionItem, 'acquiredUnitPrice' | 'acquiredAt'>;
+
+/** Costes del servidor por variante, o null si falta la migración 0007. */
+async function fetchCosts(uid: string): Promise<Map<string, Row> | null> {
+  const sb = supabase!;
+  try {
+    const rows = await fetchAll((from, to) =>
+      sb
+        .from('collection_costs')
+        .select('code, suffix, acquired_unit_price, acquired_at, updated_at')
+        .eq('user_id', uid)
+        .order('code')
+        .order('suffix')
+        .range(from, to),
+    );
+    return new Map(rows.map((r) => [`${r.code}${r.suffix}`, r]));
+  } catch (e) {
+    // PostgREST / Postgres: la tabla no existe. Otro error sí aborta la sync.
+    const code = (e as { code?: string }).code;
+    if (code === 'PGRST205' || code === '42P01') return null;
+    throw e;
+  }
+}
+
+/** Fila copiada por la migración 0007, que ningún dispositivo ha confirmado. */
+const isMigrated = (row: Row): boolean => toMs(row.updated_at) === 0;
+
+function costOf(item: CollectionItem): Cost {
+  const out: Cost = {};
+  if (item.acquiredUnitPrice != null) out.acquiredUnitPrice = item.acquiredUnitPrice;
+  if (item.acquiredAt) out.acquiredAt = item.acquiredAt;
+  return out;
+}
+
+function costFromRow(row: Row): Cost {
+  const out: Cost = {};
+  if (row.acquired_unit_price != null) out.acquiredUnitPrice = Number(row.acquired_unit_price);
+  if (row.acquired_at) out.acquiredAt = toMs(row.acquired_at);
+  return out;
+}
+
+function withoutCost(item: CollectionItem): CollectionItem {
+  const { acquiredUnitPrice, acquiredAt, ...rest } = item;
+  return rest;
+}
+
+/** Coste que corresponde al item ya fusionado. Que falte la fila o que venga de
+ *  la migración no borra nunca un coste que este dispositivo tenga. */
+function resolveCost(
+  item: CollectionItem,
+  mine: CollectionItem | undefined,
+  row: Row | undefined,
+  localNewer: boolean,
+  serverNewer: boolean,
+): Cost {
+  if (item.count <= 0) return {};
+  const local = mine && mine.count > 0 ? costOf(mine) : {};
+  const hasLocal = local.acquiredUnitPrice != null || local.acquiredAt != null;
+  if (!row) return local;
+  if (!mine) return costFromRow(row);
+  if (isMigrated(row)) return hasLocal ? local : costFromRow(row);
+  if (toMs(row.updated_at) >= (mine.updatedAt ?? 0) || serverNewer) return costFromRow(row);
+  // La fila es anterior a lo que hay aquí.
+  return localNewer || hasLocal ? local : costFromRow(row);
 }
 
 function sameItem(a: CollectionItem, b: CollectionItem): boolean {
@@ -250,8 +356,6 @@ function metaFromRow(row: Record<string, unknown>): Partial<CollectionItem> {
   if (row.graded_company && row.graded_grade != null) {
     out.graded = { company: String(row.graded_company), grade: Number(row.graded_grade) };
   }
-  if (row.acquired_unit_price != null) out.acquiredUnitPrice = Number(row.acquired_unit_price);
-  if (row.acquired_at) out.acquiredAt = toMs(row.acquired_at as string);
   return out;
 }
 
@@ -266,8 +370,6 @@ async function upsertCollectionRows(uid: string, items: CollectionItem[]): Promi
     language: i.language ?? null,
     graded_company: i.graded?.company ?? null,
     graded_grade: i.graded?.grade ?? null,
-    acquired_unit_price: i.acquiredUnitPrice ?? null,
-    acquired_at: i.acquiredAt ? toIso(i.acquiredAt) : null,
   }));
   await upsertChunked('collection_items', rows);
 }
