@@ -6,6 +6,19 @@
 >
 > **Entradas nuevas:** justo debajo de esta cabecera, la más reciente primero.
 
+### 2026-12-27 — Pack de imágenes, foils y cierre de ramas
+
+- **Pack offline.** Muestra de 100 de 5187 imágenes: 305 KB de media, 1,6 GB en total (1,2-2,0). A 200 KB/s
+  son más de 2 h: el límite es el ancho de banda. Concurrencia 5, el tope nativo por host. Tras 15 fallos
+  seguidos se pausa y dice por qué, en vez de marcar miles como fallidas; 30 s sin datos es un corte.
+  Verificado con simulación (19 casos) y capturas web, no en móvil.
+- **Foils** (`wip/scanner-foil-regionseg`). 1650 escenas sintéticas: contorno 18 % de aciertos y 8 % de
+  cartas equivocadas; con región de respaldo, 59 % y 24 %, y 325 cartas inventadas en 1000 escenas sin
+  carta. Una escena quieta repite el error, así que el consenso no protege. No entra ni apagado. El
+  código se recupera de `68c2b3a`; el banco es `scripts/eval_detect_synthetic.py`. Las cifras comparan
+  recetas, no predicen el uso real.
+- **B-24.** "Añadir lo que falta" guarda las copias del mazo; la wishlist ya resta lo poseído.
+
 ### 2026-12-27 — Integradas `wishlist-acquired` y `scanner-embeddings`
 
 - **Wishlist.** La migración B-06 de la rama ya existía aquí: se queda la nuestra.

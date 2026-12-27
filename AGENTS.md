@@ -25,8 +25,8 @@
 |---|---|
 | `origin/claude/busy-babbage-05u4ck`, `origin/claude/determined-cori-g9w9ap`, `origin/fix/qa-sync-tombstones-trade`, `origin/price-tracking`, `origin/feature/scan-action-modes` | Integradas en `main-aihyvf`. Se pueden borrar cuando esté en `main` |
 | `origin/data/catalog-refresh` (PR #5) | **No mergear**: trae fotos de carta. Sus datos ya están, regenerados con el scraper actual. Cerrar el PR |
-| `origin/feature/wishlist-acquired`, `origin/feature/scanner-embeddings` | Integradas en `main-aihyvf` (2026-12-27) |
-| `origin/feature/image-download-throughput`, `origin/wip/scanner-foil-regionseg` | En GitHub, sin integrar |
+| `origin/feature/wishlist-acquired`, `origin/feature/scanner-embeddings`, `origin/feature/image-download-throughput`, `origin/chore/web-launch-pending` | Integradas en `main-aihyvf` (2026-12-27) |
+| `origin/wip/scanner-foil-regionseg` | Cerrada: solo entraron los bancos de prueba. La detección por región se descartó con mediciones (B-16) |
 
 ### Migraciones pendientes en producción, en este orden
 Aplicadas: 0001-0005. La app nueva funciona sin las demás, con las limitaciones indicadas.
@@ -69,7 +69,8 @@ y `add_entitlements_table`.
   se refrescan por CDN. Sin precio propio se estima por rareza; una paralela nunca hereda el de la base.
   El job de CI necesita el secreto `CARDTRADER_API_TOKEN` (cuenta en EUR); sin él no hace nada.
 - **Arte de carta**: en móvil, fichero local → `image_source` (sitio oficial). Nunca nuestro
-  CDN. Pack offline (~1,7 GB) atómico y reanudable (`imageStore.ts`, `imagePrefetch.ts`), sin
+  CDN. Pack offline (~1,6 GB medidos) atómico y reanudable (`imageStore.ts`, `imagePrefetch.ts`):
+  5 a la vez, reintentos, pausa con motivo tras 15 fallos seguidos, y MB, velocidad y tiempo. Sin
   verificar en móvil. En web, copia mediana desde R2 (bucket sin crear todavía).
 - **Box art**: 37 portadas en `images/boxart/`, por jsDelivr. Se conservan a propósito: el
   sitio oficial las retira. La versión va en el nombre del fichero porque jsDelivr ignora `?v=`.
@@ -139,7 +140,9 @@ ajustes de Supabase. Lista completa en `docs/WEB_LAUNCH_PENDING.md`.
   vision-camera-resize-plugin siguen compilando en modo antiguo. Si un `expo prebuild` vuelve a escribir
   `newArchEnabled=true`, probar el escáner en un móvil.
 - **B-16 — Fundas y foils dan falsos positivos.** Mitigado con el umbral 0,80, no arreglado. El
-  margen medido entre acierto y fallo es de 8 milésimas: recalibrar con más lecturas.
+  margen medido entre acierto y fallo es de 8 milésimas: recalibrar con más lecturas. Buscar la carta
+  por región rescata foils de borde claro (0 → 96 % en simulación) pero inventa cartas (325 de 1000
+  escenas vacías): descartado. **Probar en móvil** si esos foils se leen sobre fondo oscuro.
 - **B-14 — El escáner falla si el encuadre se desvía más de ~4-5 %.** Descartado con mediciones
   (no repetir): más resolución, esquinas subpíxel, bajar `epsilon`, varios recortes y margen
   entre 1.º y 2.º. Un embedding tampoco ganó claramente con 11 fotos reales (5/9 contra 5/9).
@@ -190,7 +193,8 @@ se ve cuánto se desvía el encuadre.
 ## 4. Pendiente y mejoras
 
 **Verificar en un móvil real**
-- APK standalone: descarga completa del pack, matar la app a medias, modo avión y tiempo de arranque.
+- APK standalone: descarga del pack (pausar, reanudar, modo avión a medias, matar la app) y tiempo de arranque.
+- Tras actualizar: sesión conservada (SecureStore), catálogo aceptado que sobrevive al reinicio y escáner.
 - Mulligan, hoja de resultado del escáner, modo LOTE, tema claro y borrado sincronizado entre dos dispositivos.
 
 **Código**
