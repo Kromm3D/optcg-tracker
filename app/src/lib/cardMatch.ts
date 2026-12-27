@@ -3,15 +3,14 @@
 // The on-device scanner is a two-stage pipeline:
 //   Stage-1 (lib/cardDetect) → detect the card quad + perspective-rectify it to a
 //            front-on crop (native: vision-camera + fast-opencv).
-//   Stage-2 (this module)     → 24-bit RGB average hash of that crop + hamming
+//   Stage-2 (this module)     → 768-bit RGB average hash of that crop + hamming
 //            search against PHASHES (hashes.json). Pure JS — no native deps, runs
 //            even in Expo Go (where Stage-1 falls back to the focus-box crop).
 //
 // Because Stage-1 hands us an already-rectified, front-on image, the hash no
 // longer fights perspective/imprecise-crop drift — the failure mode that sank the
-// previous (rectify-less) attempt. The printed-code OCR + fine-tuned embedding
-// paths from the old lib/ocr.ts are intentionally NOT here; this is the
-// lowest-friction Stage-2. See AGENTS.md QoL §12.
+// previous (rectify-less) attempt. There is no OCR: the artwork hash is the only
+// signal, the lowest-friction Stage-2.
 
 import { computeAhash, findTopKMatches, HASH_BITS, type CropRect } from './phash';
 import { PHASHES } from '../data/loadIndex';

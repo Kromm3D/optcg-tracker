@@ -12,7 +12,7 @@ OFICIAL (https://en.onepiece-cardgame.com/cardlist/) y genera:
 Este script YA NO descarga ni commitea ninguna imagen de carta al repo — solo
 se scrapea/guarda la URL oficial (`image_source`). La app pide esa imagen
 directamente al sitio oficial la primera vez que hace falta y la guarda en su
-propio almacenamiento local (ver app/src/lib/localImages.ts); nosotros no
+propio almacenamiento local (ver app/src/lib/imageStore.ts); nosotros no
 redistribuimos el arte con copyright en ningún CDN propio.
 
 Diseño en DOS FASES SEPARADAS:
