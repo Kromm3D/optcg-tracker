@@ -10,7 +10,7 @@ import { Touchable } from './Touchable';
 import { ProgressRing } from './ProgressRing';
 import { hasBoxArt, boxArtUrl } from '../lib/setBoxArt';
 import { setNameFor } from '../lib/setMeta';
-import { COLOR_KEYS, OPTCG_COLORS, colors, fonts } from '../theme';
+import { setArtFallback, colors, fonts } from '../theme';
 import { setOwnedValue, type SetSummary, type RarityBucket } from '../lib/setsStats';
 import { formatEur } from '../lib/currency';
 
@@ -24,17 +24,9 @@ const ROW_H = 168;
 const ART_FRACTION = 0.72;
 const ART_MAX_W = 480;
 
-function fallbackToneFor(setCode: string): string {
-  let hash = 0;
-  for (let i = 0; i < setCode.length; i++) hash = (hash * 31 + setCode.charCodeAt(i)) >>> 0;
-  const key = COLOR_KEYS[hash % COLOR_KEYS.length];
-  return OPTCG_COLORS[key]?.tone ?? colors.surface2;
-}
-
 export function SetRow({ summary, rarities, onPress }: Props) {
   const { code, owned, total, pct } = summary;
   const hasArt = hasBoxArt(code);
-  const fallbackTone = hasArt ? undefined : fallbackToneFor(code);
 
   // Ancho medido del propio contenedor (no de la ventana): esta fila vive
   // anidada bajo el padding del scroll + el padding de la tarjeta de familia,
@@ -83,7 +75,7 @@ export function SetRow({ summary, rarities, onPress }: Props) {
               mask={`url(#rowArtMask-${code})`}
             />
           ) : (
-            <Rect x={artX} y={0} width={artW} height={ROW_H} fill={fallbackTone} mask={`url(#rowArtMask-${code})`} />
+            <Rect x={artX} y={0} width={artW} height={ROW_H} {...setArtFallback(code)} mask={`url(#rowArtMask-${code})`} />
           )}
 
           <Rect x={0} y={0} width={w} height={ROW_H} fill={`url(#rowArtScrim-${code})`} />

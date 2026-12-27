@@ -6,7 +6,6 @@ import {
   FlatList,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -518,10 +517,9 @@ export function BinderScreen({ navigation, route }: BinderScreenProps) {
       {/* ── Collection / Trade tab ────────────────────────────────────────────── */}
       {tab !== 'wishlist' && (
         <>
-          {/* Meta / action row. Scan/Show all/Share/Filters/Select viven en un
-              ScrollView horizontal propio (secundarios, pueden desplazarse).
-              Columns y Add van fuera, en un clúster fijo al final: son
-              controles que hay que poder ver y pulsar siempre, sin deslizar. */}
+          {/* Meta / action row: el recuento en su línea y los botones debajo,
+              saltando de línea si no caben, para que ninguno quede oculto en
+              pantallas estrechas. Columns y Add van juntos al final. */}
           <View style={s.metaRow}>
             <Text style={s.meta} numberOfLines={1}>
               {tab === 'trade'
@@ -529,12 +527,7 @@ export function BinderScreen({ navigation, route }: BinderScreenProps) {
                 : `${ownedTradeCards.length} ${t('binder.uniqueCards')} · ${ownedTradeCards.reduce((a, c) => a + getOwnedFor(c.code), 0)} ${t('binder.units')}`
               }
             </Text>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              style={s.actionScroll}
-              contentContainerStyle={s.actionRow}
-            >
+            <View style={s.actionRow}>
               {tab === 'owned' && Platform.OS !== 'web' && (
                 <Pressable
                   style={({ pressed }) => [s.scanBtn, pressed && pressedStyle]}
@@ -594,19 +587,19 @@ export function BinderScreen({ navigation, route }: BinderScreenProps) {
                   {selectMode ? t('common.done') : t('bulk.select')}
                 </Text>
               </Pressable>
-            </ScrollView>
-            <View style={s.fixedCluster}>
-              <ColumnsToggle compact />
-              {tab === 'owned' && (
-                <Pressable
-                  style={({ pressed }) => [s.addBtn, pressed && pressedStyle]}
-                  onPress={() => setShowAdd(true)}
-                  accessibilityRole="button"
-                  accessibilityLabel={t('wl.addCards')}
-                >
-                  <Icon name="plus" size={18} color={colors.onAccent} />
-                </Pressable>
-              )}
+              <View style={s.fixedCluster}>
+                <ColumnsToggle compact />
+                {tab === 'owned' && (
+                  <Pressable
+                    style={({ pressed }) => [s.addBtn, pressed && pressedStyle]}
+                    onPress={() => setShowAdd(true)}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('wl.addCards')}
+                  >
+                    <Icon name="plus" size={18} color={colors.onAccent} />
+                  </Pressable>
+                )}
+              </View>
             </View>
           </View>
 
@@ -740,16 +733,13 @@ const s = StyleSheet.create({
 
   // Meta row
   metaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: 8,
     paddingHorizontal: 18,
     paddingVertical: 10,
   },
-  meta: { fontSize: 12, color: colors.textMut, fontFamily: fonts.ui, flexShrink: 1, marginRight: 8 },
-  actionScroll: { flex: 1 },
-  actionRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  fixedCluster: { flexDirection: 'row', alignItems: 'center', gap: 8, marginLeft: 8, flexShrink: 0 },
+  meta: { fontSize: 12, color: colors.textMut, fontFamily: fonts.ui },
+  actionRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  fixedCluster: { flexDirection: 'row', alignItems: 'center', gap: 8, marginLeft: 'auto' },
   addBtn: {
     width: 30, height: 30, borderRadius: 15,
     backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center',
