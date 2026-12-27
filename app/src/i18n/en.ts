@@ -49,6 +49,7 @@ export const en = {
   // Set update notice
   'setUpdate.bannerSingle': '{set} has arrived — tap to update',
   'setUpdate.bannerMulti': 'New sets have arrived — tap to update',
+  'setUpdate.bannerData': 'Card data updated — tap to apply',
   'setUpdate.dismiss': 'Dismiss',
   'setUpdate.badgeA11y': 'New set available',
 

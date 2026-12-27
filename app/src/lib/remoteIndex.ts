@@ -10,8 +10,8 @@
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { DATA_BASE_URL } from '../config';
-import type { IndexMetaPayload, IndexPayload } from '../types';
-import { BUNDLED_META, INDEX_META, SET_META, applyIndexPayload } from '../data/loadIndex';
+import type { Card, IndexMetaPayload, IndexPayload } from '../types';
+import { BUNDLED_META, CARD_LIST, INDEX_META, applyIndexPayload } from '../data/loadIndex';
 
 const STORAGE_KEY = 'optcg.remoteIndex.v1';
 /** Debe coincidir con INDEX_SCHEMA_VERSION en scripts/build_card_database.py. */
@@ -26,8 +26,7 @@ type HashPayload = {
 
 type PendingUpdate = {
   version: number;
-  newestSet: string | null;
-  /** Códigos de set presentes en el payload remoto pero no en el índice activo. */
+  /** Sets con cartas en el payload remoto que no tenían ninguna en el índice activo. */
   newSets: string[];
   payload: IndexPayload;
   hashes?: HashPayload;
@@ -48,9 +47,9 @@ export function subscribe(listener: () => void): () => void {
 }
 
 /** Snapshot síncrono del update listo para aplicar, o null si no hay ninguno. */
-export function getPendingUpdate(): { version: number; newestSet: string | null; newSets: string[] } | null {
+export function getPendingUpdate(): { version: number; newSets: string[] } | null {
   if (!pending) return null;
-  return { version: pending.version, newestSet: pending.newestSet, newSets: pending.newSets };
+  return { version: pending.version, newSets: pending.newSets };
 }
 
 async function readLastSeenVersion(): Promise<number> {
@@ -75,6 +74,18 @@ async function writeLastSeenVersion(version: number): Promise<void> {
   } catch {
     // No-op: el peor caso es volver a descargar el mismo índice la próxima vez.
   }
+}
+
+/** Códigos de set con al menos una carta impresa. Las promos sin set no cuentan. */
+function setsWithCards(cards: Card[]): Set<string> {
+  const out = new Set<string>();
+  for (const card of cards) {
+    for (const v of card.variants) {
+      const code = v.printed_set || v.set_source || card.code.split('-')[0];
+      if (code !== 'P') out.add(code);
+    }
+  }
+  return out;
 }
 
 /**
@@ -109,11 +120,14 @@ export async function checkForUpdate(): Promise<void> {
       // Los hashes solo alimentan el escáner por arte; seguimos sin ellos si fallan.
     }
 
-    const newSets = Object.keys(remotePayload.set_meta ?? {}).filter((code) => !(code in SET_META));
+    // No vale `meta.newest_set` (puede no ser lo nuevo para este usuario) ni
+    // comparar `set_meta` (incluye sets anunciados sin cartas): se mira qué
+    // sets ganan sus primeras cartas.
+    const known = setsWithCards(CARD_LIST);
+    const newSets = [...setsWithCards(Object.values(remotePayload.cards))].filter((code) => !known.has(code));
 
     pending = {
       version: remotePayload.version ?? remoteMeta.version,
-      newestSet: remoteMeta.newest_set,
       newSets,
       payload: remotePayload,
       hashes,

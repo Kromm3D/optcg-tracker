@@ -50,6 +50,7 @@ export const es: Record<TKey, string> = {
   // Aviso de set nuevo
   'setUpdate.bannerSingle': '{set} ya está disponible — toca para actualizar',
   'setUpdate.bannerMulti': 'Hay sets nuevos disponibles — toca para actualizar',
+  'setUpdate.bannerData': 'Datos de cartas actualizados — toca para aplicar',
   'setUpdate.dismiss': 'Descartar',
   'setUpdate.badgeA11y': 'Set nuevo disponible',
 

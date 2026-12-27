@@ -38,10 +38,12 @@ export function SetUpdateBanner() {
 
   if (!visible || !update) return null;
 
-  const message =
-    update.newSets.length > 1
+  const [first, ...rest] = update.newSets;
+  const message = !first
+    ? t('setUpdate.bannerData')
+    : rest.length
       ? t('setUpdate.bannerMulti')
-      : t('setUpdate.bannerSingle', { set: update.newestSet ?? update.newSets[0] ?? '' });
+      : t('setUpdate.bannerSingle', { set: first });
 
   const onApply = () => {
     applyPendingUpdate();
