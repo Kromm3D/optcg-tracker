@@ -2,6 +2,8 @@
 // tiene su memoria, y escribir un store entero desde una memoria atrasada
 // borraba lo hecho en la otra. Cada store trae lo del disco antes de leer y de
 // escribir, y lo une registro a registro por `updatedAt` (lápidas incluidas).
+// Los stores sin fecha por registro (ajustes, historial de valor, trade,
+// alertas) adoptan el disco entero antes de escribir (`pull(false)`).
 // En nativo no hace nada.
 
 import { Platform } from 'react-native';

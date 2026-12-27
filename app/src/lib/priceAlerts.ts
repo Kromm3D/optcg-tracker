@@ -18,6 +18,7 @@
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as account from './accountData';
+import { mirrorDisk } from './tabSync';
 import { CARDS } from '../data/loadIndex';
 import { getPrice, hasRealPrice } from './prices';
 
@@ -50,12 +51,24 @@ export function subscribe(listener: () => void): () => void {
 
 const keyOf = (code: string, suffix: string) => `${code}${suffix}`;
 
+// Web: otra pestaña puede haber escrito (lib/tabSync.ts).
+const mirror = mirrorDisk<AlertMap>(STORAGE_KEY, () => cache, (next) => (cache = next));
+function refresh(): void {
+  if (account.diskIsMine()) mirror.pull(false);
+}
+mirror.listen(() => {
+  refresh();
+  listeners.forEach((l) => l());
+});
+
 async function read(): Promise<AlertMap> {
   await account.followOtherTabs();
+  refresh();
   if (cache) return cache;
   try {
     await account.ready();
     const raw = await AsyncStorage.getItem(STORAGE_KEY);
+    mirror.saw(raw);
     cache = raw ? (JSON.parse(raw) as AlertMap) : {};
   } catch (e) {
     console.warn('[priceAlerts] read error:', e);
@@ -69,7 +82,10 @@ async function write(map: AlertMap): Promise<void> {
   listeners.forEach((l) => l());
   try {
     await account.whenWritable();
-    if (!account.changedElsewhere()) await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(cache));
+    if (account.changedElsewhere()) return;
+    const raw = JSON.stringify(cache);
+    await AsyncStorage.setItem(STORAGE_KEY, raw);
+    mirror.saw(raw);
   } catch (e) {
     console.warn('[priceAlerts] write error:', e);
   }

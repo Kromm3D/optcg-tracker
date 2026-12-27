@@ -6,6 +6,7 @@
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as account from './accountData';
+import { mirrorDisk } from './tabSync';
 import { getOwnedFor } from './ownedAggregate';
 import { getSettings } from './settings';
 
@@ -17,12 +18,24 @@ type OverrideMap = Record<string, number>;
 let cache: OverrideMap | null = null;
 const listeners = new Set<() => void>();
 
+// Web: otra pestaña puede haber escrito (lib/tabSync.ts).
+const mirror = mirrorDisk<OverrideMap>(STORAGE_KEY, () => cache, (next) => (cache = next));
+function refresh(): void {
+  if (account.diskIsMine()) mirror.pull(false);
+}
+mirror.listen(() => {
+  refresh();
+  listeners.forEach((l) => l());
+});
+
 async function read(): Promise<OverrideMap> {
   await account.followOtherTabs();
+  refresh();
   if (cache) return cache;
   try {
     await account.ready();
     const raw = await AsyncStorage.getItem(STORAGE_KEY);
+    mirror.saw(raw);
     cache = raw ? (JSON.parse(raw) as OverrideMap) : {};
   } catch (e) {
     console.warn('[trade] error leyendo storage:', e);
@@ -35,7 +48,11 @@ async function write(map: OverrideMap): Promise<void> {
   cache = map;
   try {
     await account.whenWritable();
-    if (!account.changedElsewhere()) await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(cache));
+    if (!account.changedElsewhere()) {
+      const raw = JSON.stringify(cache);
+      await AsyncStorage.setItem(STORAGE_KEY, raw);
+      mirror.saw(raw);
+    }
   } catch (e) {
     console.warn('[trade] error escribiendo storage:', e);
   }

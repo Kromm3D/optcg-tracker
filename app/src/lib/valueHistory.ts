@@ -11,6 +11,7 @@
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as account from './accountData';
+import { mirrorDisk } from './tabSync';
 
 const STORAGE_KEY = account.DATA_KEYS.valueHistory;
 // Un año de tendencia (~3 KB). Recorta los puntos más antiguos al superarlo.
@@ -60,6 +61,7 @@ function valid(parsed: unknown): ValueHistory {
 async function loadRaw(): Promise<ValueHistory> {
   await account.ready();
   const raw = await AsyncStorage.getItem(STORAGE_KEY);
+  mirror.saw(raw);
   if (!raw) return empty();
   try {
     return valid(JSON.parse(raw));
@@ -68,8 +70,19 @@ async function loadRaw(): Promise<ValueHistory> {
   }
 }
 
+// Web: otra pestaña puede haber escrito (lib/tabSync.ts).
+const mirror = mirrorDisk<ValueHistory>(STORAGE_KEY, () => cache, (next) => (cache = valid(next)));
+function refresh(): void {
+  if (account.diskIsMine()) mirror.pull(false);
+}
+mirror.listen(() => {
+  refresh();
+  listeners.forEach((l) => l());
+});
+
 async function read(): Promise<ValueHistory> {
   await account.followOtherTabs();
+  refresh();
   if (cache) return cache;
   if (pendingRead) return pendingRead;
   pendingRead = loadRaw()
@@ -94,7 +107,12 @@ function persist(h: ValueHistory): void {
   listeners.forEach((l) => l());
   account
     .whenWritable()
-    .then(() => (account.changedElsewhere() ? undefined : AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(cache))))
+    .then(async () => {
+      if (account.changedElsewhere()) return;
+      const raw = JSON.stringify(cache);
+      await AsyncStorage.setItem(STORAGE_KEY, raw);
+      mirror.saw(raw);
+    })
     .catch((e) => console.warn('[valueHistory] error escribiendo storage:', e));
 }
 

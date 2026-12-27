@@ -4,6 +4,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { notifyLocalChange } from './syncBus';
 import * as account from './accountData';
+import { mirrorDisk } from './tabSync';
 
 const STORAGE_KEY = account.SETTINGS_KEY;
 
@@ -124,11 +125,23 @@ const DEFAULTS: Settings = {
 let cache: Settings | null = null;
 const listeners = new Set<() => void>();
 
+// Web: otra pestaña puede haber escrito (lib/tabSync.ts).
+const mirror = mirrorDisk<Settings>(STORAGE_KEY, () => cache, (next) => (cache = { ...DEFAULTS, ...next }));
+function refresh(): void {
+  if (account.diskIsMine()) mirror.pull(false);
+}
+mirror.listen(() => {
+  refresh();
+  listeners.forEach((l) => l());
+});
+
 async function read(): Promise<Settings> {
+  refresh();
   if (cache) return cache;
   try {
     await account.ready();
     const raw = await AsyncStorage.getItem(STORAGE_KEY);
+    mirror.saw(raw);
     cache = raw ? { ...DEFAULTS, ...(JSON.parse(raw) as Partial<Settings>) } : { ...DEFAULTS };
   } catch (e) {
     console.warn('[settings] error leyendo storage:', e);
@@ -142,7 +155,9 @@ async function write(next: Settings, emit = true): Promise<void> {
   cache = stamped;
   try {
     await account.whenWritable();
-    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(cache));
+    const raw = JSON.stringify(cache);
+    await AsyncStorage.setItem(STORAGE_KEY, raw);
+    mirror.saw(raw);
   } catch (e) {
     console.warn('[settings] error escribiendo storage:', e);
   }
@@ -170,6 +185,7 @@ account.onAccountChanged((disk) => {
 
 /** Snapshot síncrono actual para la sync (o null si aún no hidratado). */
 export function getCachedSettings(): Settings | null {
+  refresh();
   return cache;
 }
 

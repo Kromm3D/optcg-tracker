@@ -34,6 +34,8 @@ Aplicadas: 0001-0005. La app nueva funciona sin las demás, con las limitaciones
    de sincronizar hasta actualizarse, sin perder datos. Semanas después, a mano:
    `supabase/followups/drop_legacy_collection_cost_columns.sql`.
 3. `0008_deck_card_qty_limit.sql`: sin ella, un mazo con más de 4 copias de una carta no sincroniza.
+4. `0009_atomic_doc_save.sql`: cierra B-22. Sin ella la app sube mazos y wishlists en varios pasos.
+   Probada en un Postgres local, no en producción.
 
 En producción hay además dos migraciones de agosto que no están en el repo: `add_profiles_is_premium`
 y `add_entitlements_table`.
@@ -103,7 +105,8 @@ y `add_entitlements_table`.
   real: reconcilia al entrar, tras cada cambio y, en web, al volver a la pestaña.
 - **Costes** en `collection_costs`, que solo lee su dueño.
 - **Varias cuentas en un dispositivo** (`accountData.ts`, `accountSwap.ts`): cada una guarda sus datos aparte.
-- **Dos pestañas** (`tabSync.ts`): colección, mazos y wishlists se fusionan entre pestañas.
+- **Dos pestañas** (`tabSync.ts`): colección, mazos y wishlists se fusionan registro a registro; ajustes,
+  historial de valor, trade y alertas adoptan lo último del disco antes de escribir.
 - La sesión se guarda en SecureStore en móvil: **hace falta un build nativo nuevo**.
 - Amigos, privacidad por recurso, cruce de trades (verificado), ofertas y binder público.
 - **El plan gratis se pausa por inactividad** y parece un fallo de credenciales (NXDOMAIN).
@@ -128,10 +131,6 @@ ajustes de Supabase. Lista completa en `docs/WEB_LAUNCH_PENDING.md`.
 ## 3. Bugs abiertos
 
 - **B-20 — Costes de compra.** Arreglado en el código; queda cerrado al aplicar la 0007 (§1).
-- **B-22 — Dos dispositivos sincronizando el mismo mazo o wishlist en el mismo instante pueden quedar
-  distintos** (menos del 1 % en simulación forzada). Arreglo: una función de Postgres que guarde
-  documento y cartas en una sola transacción.
-- **B-23 — En web, ajustes, historial de valor, trade y alertas aún se pisan entre dos pestañas.**
 - **B-18 — New Architecture.** Se quitó `newArchEnabled`, que RN 0.85 ignora. fast-opencv, worklets-core y
   vision-camera-resize-plugin siguen compilando en modo antiguo. Si un `expo prebuild` vuelve a escribir
   `newArchEnabled=true`, probar el escáner en un móvil.
@@ -143,7 +142,8 @@ ajustes de Supabase. Lista completa en `docs/WEB_LAUNCH_PENDING.md`.
   **Siguiente paso:** medir recortes reales del móvil con `feature/scanner-embeddings`.
 - **Datos:** OP17 no tiene portada ni precios reales, OP18 no tiene fecha, faltan alt-arts en el catálogo y 19 eventos tienen `cost: null` (también en la web oficial).
 
-Cerrados: B-01, B-02, B-03, B-05, B-06, B-08, B-10 a B-13, B-15, B-17, B-19 y B-21. Detalle en el diario.
+Cerrados: B-01, B-02, B-03, B-05, B-06, B-08, B-10 a B-13, B-15, B-17, B-19, B-21, B-22 (necesita la
+0009, §1; una app sin actualizar aún sube en varios pasos) y B-23. Detalle en el diario.
 
 ---
 

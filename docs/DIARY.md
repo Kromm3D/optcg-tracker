@@ -6,6 +6,21 @@
 >
 > **Entradas nuevas:** justo debajo de esta cabecera, la más reciente primero.
 
+### 2026-12-27 — B-22 (guardado atómico) y B-23 (dos pestañas)
+
+- **B-22.** La 0009 añade `save_deck` y `save_wishlist`: fila y cartas en una transacción, solo si el
+  `updated_at` que llega es más nuevo. `SECURITY INVOKER`, así que mandan las RLS. Se descartó
+  `ON CONFLICT DO UPDATE`: con un id ajeno da error de RLS en vez de no hacer nada. No hay función de
+  borrado porque ya era un único `DELETE` condicionado. Sin la función (`PGRST202` / `42883`), el cliente
+  sube como antes. La lectura sigue en dos peticiones: una lectura partida queda con fecha vieja y se
+  corrige sola.
+- **B-23.** Ajustes, historial de valor, trade y alertas no tienen fecha por registro: adoptan el disco
+  antes de escribir en vez de fusionar. En nativo no cambia nada.
+- **Verificado:** SQL en PostgreSQL 16 desechable sobre 0001-0008 (dueño, otra cuenta, amigo, anónimo,
+  sesiones concurrentes, fallo al insertar cartas, aplicada dos veces); simulación con y sin la función
+  (1200 semillas concurrentes con ella, 0 divergencias; sin ella, 1 de 400); typecheck, build web y dos
+  pestañas en Chromium. **Sin probar:** Supabase real y móvil.
+
 ### 2026-12-27 — Todas las ramas integradas y sync rehecha
 
 - Eloi pidió cerrar todas las ramas, con Claude orquestando y subagentes haciendo el trabajo. Todo
