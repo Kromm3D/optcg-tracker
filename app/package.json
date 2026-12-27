@@ -4,6 +4,12 @@
   "main": "index.js",
   "private": true,
   "scripts": {
+    "sync-data": "node -e \"require('fs').copyFileSync('../data/index.json','src/data/index.json')\"",
+    "prestart": "npm run sync-data",
+    "preandroid": "npm run sync-data",
+    "preios": "npm run sync-data",
+    "preweb": "npm run sync-data",
+    "prebuild:web": "npm run sync-data",
     "start": "expo start",
     "android": "expo run:android",
     "ios": "expo run:ios",
