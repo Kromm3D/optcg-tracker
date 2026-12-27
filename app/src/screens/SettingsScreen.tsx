@@ -50,16 +50,32 @@ import {
   cancelPrefetch,
   deleteImagePack,
   getLastFailed,
+  getPauseReason,
   getPrefetchProgress,
   isPrefetching,
   subscribe as subPrefetch,
+  type PauseReason,
 } from '../lib/imagePrefetch';
-import { localImageCount, subscribe as subImageStore } from '../lib/imageStore';
+import { localImageBytes, localImageCount, subscribe as subImageStore } from '../lib/imageStore';
 import { buildCollectionCsv } from '../lib/exportCsv';
 import { listCollection } from '../lib/collection';
 import { useHasEntitlement } from '../lib/entitlements';
 import { CloudLockedTeaser } from '../components/CloudLockedTeaser';
 import { PREMIUM_ENABLED } from '../config';
+
+const PAUSE_TEXT: Record<PauseReason, TKey> = {
+  network: 'offline.pausedNetwork',
+  server: 'offline.pausedServer',
+  storage: 'offline.pausedStorage',
+};
+
+/** 850 KB, 320 MB, 1.6 GB (1,6 GB en español). */
+function formatBytes(bytes: number, language: Language): string {
+  if (bytes < 1e6) return `${Math.round(bytes / 1e3)} KB`;
+  if (bytes < 1e9) return `${Math.round(bytes / 1e6)} MB`;
+  const gb = (bytes / 1e9).toFixed(1);
+  return `${language === 'es' ? gb.replace('.', ',') : gb} GB`;
+}
 
 export function SettingsScreen({ navigation }: SettingsScreenProps) {
   const t = useT();
@@ -92,6 +108,7 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
   const dlProgress = getPrefetchProgress();
   const downloading = isPrefetching();
   const lastFailed = getLastFailed();
+  const pauseReason = getPauseReason();
 
   const hasUnlocks = useHasEntitlement('unlocks');
   const [exportingCsv, setExportingCsv] = useState(false);
@@ -134,7 +151,8 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
   }
 
   function deletePack() {
-    Alert.alert(t('offline.deleteConfirm'), undefined, [
+    const size = formatBytes(localImageBytes(), settings.language);
+    Alert.alert(t('offline.deleteConfirm', { size }), undefined, [
       { text: t('common.cancel'), style: 'cancel' },
       {
         text: t('common.delete'),
@@ -148,6 +166,21 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
   }
 
   const stored = localImageCount();
+  const storedSize = formatBytes(localImageBytes(), settings.language);
+
+  /** "210 KB/s · quedan unos 1 h 50 min" */
+  function speedLine(speed: number | null, eta: number | null): string {
+    if (speed === null) return t('offline.measuring');
+    const rate = formatBytes(speed, settings.language);
+    if (eta === null) return t('offline.speedOnly', { speed: rate });
+    if (eta < 60) return t('offline.speedSoon', { speed: rate });
+    const minutes = Math.round(eta / 60);
+    const time = minutes < 60
+      ? t('offline.minutes', { m: minutes })
+      : t('offline.hours', { h: Math.floor(minutes / 60), m: minutes % 60 });
+    return t('offline.speed', { speed: rate, time });
+  }
+
   const failedNote = lastFailed > 0
     ? <Text style={s.desc}>{t('offline.failed').replace('{failed}', String(lastFailed))}</Text>
     : null;
@@ -444,17 +477,26 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
                 style={[
                   s.progressFill,
                   {
-                    width: dlProgress.total > 0
-                      ? `${Math.round((dlProgress.done / dlProgress.total) * 100)}%`
+                    width: dlProgress.bytesTotal > 0
+                      ? `${Math.round((dlProgress.bytesDone / dlProgress.bytesTotal) * 100)}%`
                       : '0%',
                   },
                 ]}
               />
             </View>
+            <Text style={s.progressBytes}>
+              {t('offline.bytes', {
+                done: formatBytes(dlProgress.bytesDone, settings.language),
+                total: formatBytes(dlProgress.bytesTotal, settings.language),
+              })}
+            </Text>
             <Text style={s.progressLabel}>
-              {t('offline.progress')
-                .replace('{done}', String(dlProgress.done))
-                .replace('{total}', String(dlProgress.total))}
+              {t('offline.progress', { done: dlProgress.done, total: dlProgress.total })}
+            </Text>
+            <Text style={s.progressLabel}>
+              {dlProgress.retrying
+                ? t('offline.retrying')
+                : speedLine(dlProgress.speed, dlProgress.eta)}
             </Text>
             <Pressable
               style={({ pressed }) => [s.btnOutline, pressed && pressedStyle]}
@@ -465,12 +507,15 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
               <Text style={s.btnOutlineText}>{t('offline.cancel')}</Text>
             </Pressable>
           </View>
-        ) : settings.imagesDownloaded ? (
+        ) : settings.imagesDownloaded && !pauseReason ? (
           <View style={s.offlineBox}>
             <View style={s.offlineDoneRow}>
               <Icon name="check" size={16} color={colors.accent} />
               <Text style={s.offlineDoneText}>
-                {t('offline.doneDesc').replace('{count}', String(stored))}
+                {t(lastFailed > 0 ? 'offline.doneSome' : 'offline.doneDesc', {
+                  count: stored,
+                  size: storedSize,
+                })}
               </Text>
             </View>
             {failedNote}
@@ -486,6 +531,14 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
           </View>
         ) : (
           <View style={s.offlineBox}>
+            {pauseReason ? (
+              <View style={s.pauseNotice} accessibilityRole="alert">
+                <Text style={s.pauseText}>{t(PAUSE_TEXT[pauseReason])}</Text>
+              </View>
+            ) : null}
+            {stored > 0 ? (
+              <Text style={s.progressLabel}>{t('offline.stored', { size: storedSize })}</Text>
+            ) : null}
             {failedNote}
             <Pressable
               style={({ pressed }) => [s.btnPrimary, pressed && pressedStyle]}
@@ -608,6 +661,15 @@ const s = StyleSheet.create({
     backgroundColor: colors.accent,
   },
   progressLabel: { fontSize: 12, fontFamily: fonts.ui, color: colors.textMut },
+  progressBytes: { fontSize: 14, fontFamily: fonts.uiSemi, color: colors.text },
+  pauseNotice: {
+    borderRadius: radii.lg,
+    borderWidth: 1,
+    borderColor: colors.accent,
+    backgroundColor: colors.accentDim,
+    padding: spacing.md,
+  },
+  pauseText: { fontSize: 13, fontFamily: fonts.ui, color: colors.text },
   offlineDoneRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   offlineDoneText: { fontSize: 13, fontFamily: fonts.ui, color: colors.textMut, flex: 1 },
   btnPrimary: {
