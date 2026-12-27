@@ -28,6 +28,7 @@ import {
 import * as deckStore from './decks';
 import type { Deck } from './decks';
 import * as wishlistStore from './wishlists';
+import { fetchAll, type Row } from './fetchAll';
 import { INCOMPLETE_MS, mergeDocs, type SyncDoc } from './syncMerge';
 import {
   applyFromSync as applySettings,
@@ -138,7 +139,7 @@ function reconcileAll(): Promise<void> {
   reconciling = true;
   return enqueue('reconcile', async () => {
     // Sin esperar al disco, un reconcile al arrancar tomaría lo local por vacío.
-    await Promise.all([listCollection(), loadSettings()]);
+    await loadSettings();
     await reconcileCollection();
     await reconcileSettings();
     await syncWishlists();
@@ -150,7 +151,7 @@ function reconcileAll(): Promise<void> {
 
 function pushDomain(domain: SyncDomain): Promise<void> {
   return enqueue(`push ${domain}`, async () => {
-    if (domain === 'collection') await pushCollection();
+    if (domain === 'collection') await reconcileCollection();
     else if (domain === 'settings') await pushSettings();
     else if (domain === 'wishlists') await syncWishlists();
     else if (domain === 'decks') await syncDecks();
@@ -158,69 +159,85 @@ function pushDomain(domain: SyncDomain): Promise<void> {
 }
 
 // ─── Collection (LWW bidireccional por item) ────────────────────────────────
+//
+// Arranque y cambios locales pasan por el mismo reconcile (B-21): un push ciego
+// pisaba filas más nuevas y borraba del servidor lo añadido en otro
+// dispositivo. Aquí nunca se borran filas: un borrado es una lápida (count 0).
+
+/** Filas por upsert. */
+const UPSERT_CHUNK = 500;
 
 async function reconcileCollection(): Promise<void> {
   const sb = supabase!;
-  const { data, error } = await sb
-    .from('collection_items')
-    .select(
-      'code, suffix, count, updated_at, condition, language, graded_company, graded_grade, acquired_unit_price, acquired_at',
-    )
-    .eq('user_id', userId);
-  if (error) throw error;
+  const uid = userId!;
+  await listCollection();
+  const rows = await fetchAll((from, to) =>
+    sb
+      .from('collection_items')
+      .select(
+        'code, suffix, count, updated_at, condition, language, graded_company, graded_grade, acquired_unit_price, acquired_at',
+      )
+      .eq('user_id', uid)
+      .order('code')
+      .order('suffix')
+      .range(from, to),
+  );
+  await assertSession(uid);
 
+  // Desde aquí hasta `replaceCollection` no puede haber ningún `await`: un
+  // cambio local en medio se perdería.
   // Incluye lápidas (count 0) a propósito: son la única forma de que el
   // reconcile distinga "esto nunca ha estado aquí" de "esto lo borré yo".
-  // Sin ellas, la rama `!localItem` de abajo resucitaba cualquier borrado
-  // (B-17).
+  // Sin ellas se resucitaba cualquier borrado (B-17).
   const local = getCollectionCache();
-  const merged: Record<string, CollectionItem> = {};
+  const merged: Record<string, CollectionItem> = { ...local };
+  const onServer = new Set<string>();
   const upserts: CollectionItem[] = [];
+  let changed = false;
 
-  for (const it of Object.values(local)) merged[it.key] = it;
-
-  for (const row of data ?? []) {
+  for (const row of rows) {
     const key = `${row.code}${row.suffix}`;
+    onServer.add(key);
     const serverMs = toMs(row.updated_at);
-    const localItem = merged[key];
-    if (!localItem) {
-      merged[key] = { key, code: row.code, suffix: row.suffix, count: row.count, updatedAt: serverMs, ...metaFromRow(row) };
-    } else if (serverMs > (localItem.updatedAt ?? 0)) {
-      // El servidor gana entero: si su fila es más nueva, sus metadatos también
-      // lo son. Fusionar campo a campo resucitaría datos que el usuario borró
-      // en el otro dispositivo.
-      merged[key] = { key, code: row.code, suffix: row.suffix, count: row.count, updatedAt: serverMs, ...metaFromRow(row) };
+    const mine = local[key];
+    const mineMs = mine?.updatedAt ?? 0;
+    if (mine && mineMs > serverMs) {
+      upserts.push(mine);
+      continue;
+    }
+    // El servidor gana entero, también en un empate (así dos dispositivos no se
+    // pisan por turnos). Fusionar campo a campo resucitaría datos que el usuario
+    // borró en el otro dispositivo.
+    const theirs: CollectionItem = {
+      key,
+      code: row.code,
+      suffix: row.suffix,
+      count: row.count,
+      updatedAt: serverMs,
+      ...metaFromRow(row),
+    };
+    if (!mine || !sameItem(mine, theirs)) {
+      merged[key] = theirs;
+      changed = true;
     }
   }
+  for (const item of Object.values(local)) if (!onServer.has(item.key)) upserts.push(item);
 
-  // Las lápidas SÍ se suben (count 0): así el borrado llega al resto de
-  // dispositivos en vez de quedarse en este. Se limpian solas por TTL en
-  // lib/collection.ts.
-  // Lo que el servidor no tiene o tiene desactualizado → upsert.
-  const serverByKey = new Map((data ?? []).map((r) => [`${r.code}${r.suffix}`, r]));
-  for (const item of Object.values(merged)) {
-    const srv = serverByKey.get(item.key);
-    if (!srv || toMs(srv.updated_at) < (item.updatedAt ?? 0) || srv.count !== item.count) {
-      upserts.push(item);
-    }
-  }
-
-  replaceCollection(Object.values(merged));
-  if (upserts.length) await upsertCollectionRows(upserts);
+  if (changed) replaceCollection(Object.values(merged));
+  await upsertCollectionRows(uid, upserts);
 }
 
-async function pushCollection(): Promise<void> {
-  const sb = supabase!;
-  const local = Object.values(getCollectionCache());
-  if (local.length) await upsertCollectionRows(local);
-
-  // Borrar del servidor lo que ya no está en local (mirror).
-  const { data } = await sb.from('collection_items').select('code, suffix').eq('user_id', userId);
-  const localKeys = new Set(local.map((i) => i.key));
-  const stale = (data ?? []).filter((r) => !localKeys.has(`${r.code}${r.suffix}`));
-  for (const r of stale) {
-    await sb.from('collection_items').delete().match({ user_id: userId, code: r.code, suffix: r.suffix });
-  }
+function sameItem(a: CollectionItem, b: CollectionItem): boolean {
+  return (
+    a.count === b.count &&
+    (a.updatedAt ?? 0) === (b.updatedAt ?? 0) &&
+    a.condition === b.condition &&
+    a.language === b.language &&
+    a.graded?.company === b.graded?.company &&
+    a.graded?.grade === b.graded?.grade &&
+    a.acquiredUnitPrice === b.acquiredUnitPrice &&
+    a.acquiredAt === b.acquiredAt
+  );
 }
 
 /** Fila del servidor → metadatos físicos del CollectionItem. Sólo se copian
@@ -238,10 +255,9 @@ function metaFromRow(row: Record<string, unknown>): Partial<CollectionItem> {
   return out;
 }
 
-async function upsertCollectionRows(items: CollectionItem[]): Promise<void> {
-  const sb = supabase!;
+async function upsertCollectionRows(uid: string, items: CollectionItem[]): Promise<void> {
   const rows = items.map((i) => ({
-    user_id: userId,
+    user_id: uid,
     code: i.code,
     suffix: i.suffix,
     count: i.count,
@@ -253,8 +269,17 @@ async function upsertCollectionRows(items: CollectionItem[]): Promise<void> {
     acquired_unit_price: i.acquiredUnitPrice ?? null,
     acquired_at: i.acquiredAt ? toIso(i.acquiredAt) : null,
   }));
-  const { error } = await sb.from('collection_items').upsert(rows, { onConflict: 'user_id,code,suffix' });
-  if (error) throw error;
+  await upsertChunked('collection_items', rows);
+}
+
+async function upsertChunked(table: string, rows: Row[]): Promise<void> {
+  const sb = supabase!;
+  for (let i = 0; i < rows.length; i += UPSERT_CHUNK) {
+    const { error } = await sb
+      .from(table)
+      .upsert(rows.slice(i, i + UPSERT_CHUNK), { onConflict: 'user_id,code,suffix' });
+    if (error) throw error;
+  }
 }
 
 // ─── Settings (LWW, una sola fila jsonb) ────────────────────────────────────
@@ -291,27 +316,8 @@ async function pushSettings(): Promise<void> {
 
 // ─── Mazos y wishlists (LWW por documento; cards reemplazadas en bloque) ─────
 
-/** Máximo de filas por respuesta (`max_rows` en supabase/config.toml). */
-const PAGE = 1000;
 /** Ids por filtro `in(...)`, para no pasarse de largo en la URL. */
 const ID_CHUNK = 100;
-
-type Row = Record<string, any>;
-
-/** Lee todas las páginas. Una respuesta cortada haría pasar por borrado (o por
- *  vacío) algo que sigue en el servidor. */
-async function fetchAll(
-  page: (from: number, to: number) => PromiseLike<{ data: Row[] | null; error: unknown }>,
-): Promise<Row[]> {
-  const out: Row[] = [];
-  for (;;) {
-    const { data, error } = await page(out.length, out.length + PAGE - 1);
-    if (error) throw error;
-    if (!data?.length) return out;
-    out.push(...data);
-    if (data.length < PAGE) return out;
-  }
-}
 
 interface DocTable<T extends SyncDoc> {
   /** Tabla de documentos y sus columnas. */
@@ -382,15 +388,19 @@ async function pushDoc<T extends SyncDoc>(cfg: DocTable<T>, doc: T, isNew: boole
   if (error) throw error;
 }
 
+/** Se llama tras leer: con la sesión caída, la RLS devuelve listas vacías sin
+ *  dar error, y eso se leería como que el servidor no tiene nada. */
+async function assertSession(uid: string): Promise<void> {
+  const { data } = await supabase!.auth.getSession();
+  if (data.session?.user.id !== uid || userId !== uid) throw new Error('session changed during sync');
+}
+
 async function syncDocs<T extends SyncDoc>(cfg: DocTable<T>): Promise<void> {
   const sb = supabase!;
   const uid = userId!;
   const server = await fetchDocs(cfg, uid);
 
-  // Con la sesión caída, la RLS devuelve listas vacías sin dar error, y eso se
-  // leería como "todo borrado en otro dispositivo".
-  const { data } = await sb.auth.getSession();
-  if (data.session?.user.id !== uid || userId !== uid) throw new Error('session changed during sync');
+  await assertSession(uid);
 
   const local = await cfg.store.loadForSync();
   const { next, push, remove } = mergeDocs(local, server, uid);

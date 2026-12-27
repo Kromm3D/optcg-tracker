@@ -15,6 +15,7 @@
 import { Platform } from 'react-native';
 import { supabase } from './supabase';
 import { PUBLIC_WEB_BASE } from '../config';
+import { fetchAll, type Row } from './fetchAll';
 import type { CollectionItem, FriendProfile } from '../types';
 
 export interface PublicBinder {
@@ -40,17 +41,23 @@ export async function fetchPublicBinder(username: string): Promise<PublicBinder 
     .maybeSingle();
   if (error || !profile) return null;
 
-  const { data: items } = await supabase
-    .from('collection_items')
-    .select('code, suffix, count')
-    .eq('user_id', profile.id)
-    // Las lápidas de borrado (count 0) no son cartas — ver B-17 en AGENTS.md.
-    .gt('count', 0);
+  const sb = supabase;
+  const items = await fetchAll((from, to) =>
+    sb
+      .from('collection_items')
+      .select('code, suffix, count')
+      .eq('user_id', profile.id)
+      // Las lápidas de borrado (count 0) no son cartas — ver B-17 en AGENTS.md.
+      .gt('count', 0)
+      .order('code')
+      .order('suffix')
+      .range(from, to),
+  ).catch((): Row[] => []);
 
   // Perfil visible pero colección no pública: RLS devuelve cero filas. Se
   // trata como "nada que enseñar" en vez de como un binder vacío, que
   // insinuaría falsamente que la persona no tiene cartas.
-  if (!items?.length) return null;
+  if (!items.length) return null;
 
   return {
     profile: profile as FriendProfile,
