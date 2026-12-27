@@ -167,7 +167,7 @@ function AuthForm() {
         accessibilityLabel={mode === 'signin' ? t('account.signIn') : t('account.signUp')}
       >
         {busy ? (
-          <ActivityIndicator color="#fff" />
+          <ActivityIndicator color={colors.onAccent} />
         ) : (
           <Text style={s.btnPrimaryText}>
             {mode === 'signin' ? t('account.signIn') : t('account.signUp')}

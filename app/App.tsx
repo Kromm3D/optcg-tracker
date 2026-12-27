@@ -12,9 +12,9 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import {
   useFonts,
-  Sora_500Medium,
-  Sora_700Bold,
-} from '@expo-google-fonts/sora';
+  BricolageGrotesque_700Bold,
+  BricolageGrotesque_800ExtraBold,
+} from '@expo-google-fonts/bricolage-grotesque';
 import {
   Manrope_400Regular,
   Manrope_500Medium,
@@ -47,7 +47,7 @@ import { PUBLIC_WEB_BASE }       from './src/config';
 import './src/lib/sync'; // side-effect: arranca el listener de login/logout para la sync
 import { Icon }             from './src/components/Icon';
 import { ToastProvider }    from './src/components/Toast';
-import { colors, fonts, pressedStyle, HIT_SLOP } from './src/theme';
+import { colors, fonts, pressedStyle, HIT_SLOP, themeMode } from './src/theme';
 import { useT }             from './src/lib/i18n';
 import { checkForUpdate, getPendingUpdate, subscribe as subRemoteIndex } from './src/lib/remoteIndex';
 import { initPriceHistory } from './src/lib/priceHistory';
@@ -71,6 +71,10 @@ const NavTheme = {
     notification: colors.accent,
   },
 };
+
+// Iconos del sistema (hora, batería): oscuros sobre el fondo claro de Ghost Day,
+// claros sobre Hollow Night. ScanScreen lo sobrescribe: la cámara es siempre negra.
+const STATUS_BAR_STYLE = themeMode === 'light' ? 'dark' : 'light';
 
 const TAB_META: Record<keyof TabParamList, { labelKey: TKey; icon: string }> = {
   Home:    { labelKey: 'tab.home',    icon: 'home'   },
@@ -130,7 +134,7 @@ function TabBar({ activeTab, onNavigate }: TabBarProps) {
                   <Icon
                     name={meta.icon}
                     size={21}
-                    color={focused ? colors.accent : colors.textMut}
+                    color={focused ? colors.onAccent : colors.textMut}
                     stroke={focused ? 2.2 : 1.8}
                   />
                   {showDot && <View style={s.tabDot} />}
@@ -138,7 +142,7 @@ function TabBar({ activeTab, onNavigate }: TabBarProps) {
                 <Text
                   style={[
                     s.tabLabel,
-                    { color: focused ? colors.accent : colors.textMut },
+                    { color: focused ? colors.onAccent : colors.textMut },
                     focused && { fontFamily: fonts.uiBold },
                   ]}
                   numberOfLines={1}
@@ -242,8 +246,8 @@ const LINKING = {
 
 export default function App() {
   const [fontsLoaded] = useFonts({
-    Sora_500Medium,
-    Sora_700Bold,
+    BricolageGrotesque_700Bold,
+    BricolageGrotesque_800ExtraBold,
     Manrope_400Regular,
     Manrope_500Medium,
     Manrope_600SemiBold,
@@ -300,7 +304,7 @@ export default function App() {
   if (needsProfile) {
     return (
       <SafeAreaProvider>
-        <StatusBar style="light" />
+        <StatusBar style={STATUS_BAR_STYLE} />
         <ProfileOnboardingScreen onDone={() => setNeedsProfile(false)} />
       </SafeAreaProvider>
     );
@@ -318,7 +322,7 @@ export default function App() {
         onReady={syncFromNav}
         onStateChange={syncFromNav}
       >
-        <StatusBar style="light" />
+        <StatusBar style={STATUS_BAR_STYLE} />
         {/* Carcasa centrada: en web limita el ancho (MAX_CONTENT_WIDTH) en vez
             de estirar la app de borde a borde; en nativo es un flex:1 normal. La
             barra de tabs (absolute) se posiciona contra esta View, así que queda
@@ -429,9 +433,9 @@ const s = StyleSheet.create({
     backgroundColor: 'transparent',
   },
   tabBar: {
-    marginHorizontal: 12,
-    height: 62,
-    borderRadius: 22,
+    marginHorizontal: 16,
+    height: 68,
+    borderRadius: 34,
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 4,
@@ -441,15 +445,15 @@ const s = StyleSheet.create({
   },
   tabBtn: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   // Píldora interna que abraza el contenido (icono + etiqueta); sólo se pinta
-  // (accentDim) en la pestaña activa, estilo Collectr.
+  // (accent sólido) en la pestaña activa.
   tabInner: {
     alignItems: 'center',
     gap: 3,
     paddingHorizontal: 12,
     paddingVertical: 7,
-    borderRadius: 14,
+    borderRadius: 24,
   },
-  tabInnerOn: { backgroundColor: colors.accentDim },
+  tabInnerOn: { backgroundColor: colors.accent },
   tabDot: {
     position: 'absolute',
     top: -2,

@@ -171,7 +171,7 @@ export function WishlistDetailScreen({ route, navigation }: WishlistDetailScreen
           accessibilityRole="button"
           accessibilityLabel={t('wl.addCards')}
         >
-          <Icon name="plus" size={20} color="#fff" />
+          <Icon name="plus" size={20} color={colors.onAccent} />
         </Pressable>
       </View>
 

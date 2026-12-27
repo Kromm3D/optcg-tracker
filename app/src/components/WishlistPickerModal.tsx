@@ -129,7 +129,7 @@ export function WishlistPickerModal({ visible, onClose, onSelect }: Props) {
               accessibilityRole="button"
               accessibilityLabel={t('wl.newWishlist')}
             >
-              <Icon name="plus" size={18} color="#fff" />
+              <Icon name="plus" size={18} color={colors.onAccent} />
               <Text style={s.newBtnText}>{t('wl.newWishlist')}</Text>
             </Pressable>
           )}
