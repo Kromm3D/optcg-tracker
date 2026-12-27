@@ -40,9 +40,11 @@ import {
   renameWishlist,
   addCard,
   adjustNeeded,
+  acquireCard,
   subscribe as subWishlists,
 } from '../lib/wishlists';
 import { useT } from '../lib/i18n';
+import { useToast } from '../components/Toast';
 import { useCardGrid } from '../lib/useCardGrid';
 import type { Card, Wishlist, WishlistCard } from '../types';
 import { webColumn } from '../lib/layout';
@@ -59,6 +61,7 @@ export function WishlistDetailScreen({ route, navigation }: WishlistDetailScreen
   const [columns, setColumnsState] = useState(getSettings().columns);
   const { cardWidth: cardW, gap: CARD_GAP } = useCardGrid(columns, { gap: 10, hPadding: spacing.lg });
   const hasCloud = useHasEntitlement('cloud');
+  const showToast = useToast();
 
   const [wishlist, setWishlist] = useState<Wishlist | null | undefined>(undefined);
   const [, forceOwned] = useState(0);
@@ -105,6 +108,18 @@ export function WishlistDetailScreen({ route, navigation }: WishlistDetailScreen
   const handleNeededChange = useCallback((wc: WishlistCard, delta: number) => {
     adjustNeeded(wishlistId, wc.code, wc.suffix, delta);
   }, [wishlistId]);
+
+  // "La tengo": una copia de esa variante pasa a la colección (ver acquireCard).
+  const handleAcquire = useCallback(async (wc: WishlistCard) => {
+    const done = await acquireCard(wishlistId, wc.code, wc.suffix);
+    if (!done) return;
+    showToast({
+      message: t(done.removed ? 'wl.acquiredDone' : 'wl.acquired', { code: wc.code }),
+      actionLabel: t('common.undo'),
+      onAction: () => { void done.undo(); },
+      duration: 5000,
+    });
+  }, [wishlistId, t, showToast]);
 
   const handleAddCard = useCallback((code: string) => {
     const card = CARDS[code];
@@ -229,6 +244,17 @@ export function WishlistDetailScreen({ route, navigation }: WishlistDetailScreen
                     label={card.code}
                   />
                 </View>
+
+                {/* "La tengo": pasa una copia a la colección */}
+                <Pressable
+                  onPress={() => handleAcquire(wc)}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('wl.gotIt')}
+                  style={({ pressed }) => [s.gotItBtn, pressed && pressedStyle]}
+                >
+                  <Icon name="check" size={13} color={colors.onAccent} />
+                  <Text style={s.gotItText}>{t('wl.gotIt')}</Text>
+                </Pressable>
 
                 {/* variant label + card code */}
                 <Text style={s.variantLabel} numberOfLines={1}>
@@ -418,6 +444,17 @@ const s = StyleSheet.create({
   fraction: { fontSize: 11, fontFamily: fonts.uiSemi, color: colors.textMut },
   fractionDone: { color: colors.up },
   pileControls: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2 },
+  gotItBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: colors.accent,
+    borderRadius: radii.md,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    marginTop: 6,
+  },
+  gotItText: { fontSize: 11, fontFamily: fonts.uiBold, color: colors.onAccent },
   qtyBtn: {
     width: 28, height: 28, borderRadius: 14,
     backgroundColor: colors.surface2,

@@ -8,6 +8,7 @@ import type { Wishlist, WishlistCard } from '../types';
 import { notifyLocalChange } from './syncBus';
 import * as account from './accountData';
 import { mirrorDisk } from './tabSync';
+import { adjust } from './collection';
 
 const STORAGE_KEY = account.DATA_KEYS.wishlists;
 /** v3 = igual shape que v4, pero sin lápidas (borrar era borrar de verdad). */
@@ -364,6 +365,43 @@ export async function setNeeded(
     return;
   }
   await addCard(wishlistId, code, suffix, needed);
+}
+
+/** Cartas con un "La tengo" en curso (o recién hecho): frena el doble toque. */
+const acquiring = new Set<string>();
+const ACQUIRE_COOLDOWN_MS = 700;
+
+/**
+ * "La tengo": suma a la colección una copia de ESA variante. `needed` es el
+ * total que quieres tener (la pantalla le resta lo que posees), así que no se
+ * descuenta: la entrada sale de la wishlist cuando ya tienes `needed` copias de
+ * la variante. Devuelve cómo deshacerlo, o null si no se hizo nada.
+ */
+export async function acquireCard(
+  wishlistId: string,
+  code: string,
+  suffix: string,
+): Promise<{ removed: boolean; undo: () => Promise<void> } | null> {
+  const key = wishCardKey(code, suffix);
+  const lock = `${wishlistId}:${key}`;
+  if (acquiring.has(lock)) return null;
+  acquiring.add(lock);
+  try {
+    const entry = (await getWishlist(wishlistId))?.cards[key];
+    if (!entry) return null;
+    const count = await adjust(code, suffix, 1);
+    const removed = count >= entry.needed;
+    if (removed) await removeCard(wishlistId, code, suffix);
+    return {
+      removed,
+      undo: async () => {
+        await adjust(code, suffix, -1);
+        if (removed) await addCard(wishlistId, code, suffix, entry.needed);
+      },
+    };
+  } finally {
+    setTimeout(() => acquiring.delete(lock), ACQUIRE_COOLDOWN_MS);
+  }
 }
 
 // ─── Query helpers ─────────────────────────────────────────────────────────
